@@ -24,16 +24,14 @@ async function ThreadContent({ params }: Props) {
 
   if (threadError || !thread) notFound();
 
-  let topicTitle: string | null = null;
-  if (thread.topic_id) {
-    const { data: topic } = await supabase
-      .from("topics")
-      .select("title")
-      .eq("id", thread.topic_id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    topicTitle = topic?.title ?? null;
-  }
+  const { data: availableTopics } = await supabase
+    .from("topics")
+    .select("id,title")
+    .eq("user_id", user.id)
+    .order("title", { ascending: true });
+  const moveTargets = availableTopics ?? [];
+  const topicTitle =
+    moveTargets.find((topic) => topic.id === thread.topic_id)?.title ?? null;
 
   const { data: storedMessages, error: messagesError } = await supabase
     .from("messages")
@@ -85,7 +83,11 @@ async function ThreadContent({ params }: Props) {
         </Link>
       </div>
       <ChatThread
+        key={thread.id}
         threadId={thread.id}
+        topicId={thread.topic_id}
+        topicTitle={topicTitle}
+        moveTargets={moveTargets}
         initialMessages={messages}
         hasExplanation={hasExplanation}
       />
