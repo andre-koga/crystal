@@ -31,4 +31,8 @@ supabase stop
 
 The CLI prints local development keys at startup. These are test-only values and must not be used in production.
 
+## Socratic prompt smoke test
+
+`pnpm teacher:check <user-id>` runs three short adversarial tutor transcripts with that user's saved default BYOK key. It asks for typed confirmation first, makes real model calls that may incur charges, and does not save a thread. It is not part of CI and its heuristic checks are not a safety guarantee. The script refuses hosted Supabase URLs unless `--allow-remote` is passed explicitly.
+
 Note: this Next.js version differs from older releases (for example `proxy.ts` replaces `middleware.ts`). Read the bundled docs in `node_modules/next/dist/docs/` before changing framework-level code.
