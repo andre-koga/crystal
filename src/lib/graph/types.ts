@@ -6,8 +6,6 @@ export type GraphTopic = {
   parent_id: string | null;
   title: string;
   summary: string;
-  pos_x: number | null;
-  pos_y: number | null;
   created_by: string;
   created_at: string;
   updated_at: string;

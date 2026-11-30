@@ -4,7 +4,6 @@ import {
   deleteTopic,
   linkTopics,
   renameTopic,
-  saveTopicPosition,
   unlinkTopics,
   updateTopicSummary,
 } from "./graph-actions";
@@ -160,17 +159,6 @@ describe("knowledge graph server actions", () => {
     expect(updated).toEqual({ summary: "A learner-written summary." });
     expect(filters).toContainEqual(["id", topicA]);
     expect(filters).toContainEqual(["user_id", user.id]);
-  });
-
-  it("rejects non-finite or extreme canvas positions", async () => {
-    const result = await saveTopicPosition({
-      topicId: topicA,
-      x: Number.POSITIVE_INFINITY,
-      y: 0,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(mocks.requireUser).not.toHaveBeenCalled();
   });
 
   it("checks ownership of both topics before creating a related link", async () => {

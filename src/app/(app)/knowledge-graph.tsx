@@ -38,7 +38,6 @@ import {
   deleteTopic,
   linkTopics,
   renameTopic,
-  saveTopicPosition,
   unlinkTopics,
   updateTopicSummary,
 } from "./graph-actions";
@@ -154,7 +153,7 @@ export function KnowledgeGraph({
 }) {
   const [initialGraph] = useState(() => buildGraph(topics, relations));
   const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>(
-    initialGraph.seedNodes,
+    initialGraph.nodes,
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState<GraphEdge>(
     initialGraph.edges,
@@ -191,7 +190,7 @@ export function KnowledgeGraph({
 
   useEffect(() => {
     simulation.current = createGraphSimulation(
-      initialGraph.seedNodes,
+      initialGraph.nodes,
       initialGraph.edges,
     );
     startSimulation();
@@ -275,13 +274,6 @@ export function KnowledgeGraph({
       simulation.current?.release(node.id, node.position);
       draggedNode.current = null;
       startSimulation();
-      void saveTopicPosition({
-        topicId: node.id,
-        x: node.position.x,
-        y: node.position.y,
-      }).then((result) => {
-        if (!result.ok) toast.error(result.error);
-      });
     },
     [startSimulation],
   );

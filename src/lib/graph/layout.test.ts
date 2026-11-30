@@ -13,8 +13,6 @@ function topic(overrides: Partial<GraphTopic> & { id: string }): GraphTopic {
     parent_id: null,
     title: "Topic",
     summary: "",
-    pos_x: null,
-    pos_y: null,
     created_by: "user",
     created_at: "2026-11-30T12:00:00.000Z",
     updated_at: "2026-11-30T12:00:00.000Z",
@@ -75,37 +73,11 @@ describe("knowledge graph layout", () => {
     expect(graph.edges).toEqual([]);
   });
 
-  it("uses saved positions as deterministic starting points for the physics layout", () => {
-    const savedTopic = topic({ id: rootTopicId, pos_x: 512.5, pos_y: -128 });
-    const graph = buildGraph([savedTopic], []);
-    const repeatedGraph = buildGraph([savedTopic], []);
-    const unplacedGraph = buildGraph([topic({ id: rootTopicId })], []);
-
-    expect(graph.nodes[0].position).toEqual(repeatedGraph.nodes[0].position);
-    expect(graph.nodes[0].position).toEqual({ x: 512.5, y: -128 });
-    expect(graph.nodes[0].position).not.toEqual(
-      unplacedGraph.nodes[0].position,
-    );
-  });
-
-  it("exposes physics frames from the seeded layout through its settled positions", () => {
-    const graph = buildGraph(
-      [
-        topic({ id: rootTopicId }),
-        topic({ id: childTopicId, parent_id: rootTopicId }),
-      ],
-      [],
-    );
-
-    expect(graph.frames.length).toBeGreaterThan(1);
-    expect(graph.frames[0].get(rootTopicId)).toEqual(
-      graph.seedNodes[0].position,
-    );
-    expect(graph.frames.at(-1)?.get(rootTopicId)).toEqual(
-      graph.nodes[0].position,
-    );
-    expect(graph.frames[0].get(rootTopicId)).not.toEqual(
-      graph.nodes[0].position,
+  it("ignores legacy saved coordinates when initializing the simulation", () => {
+    const plainTopic = topic({ id: rootTopicId });
+    const legacyTopic = { ...plainTopic, pos_x: 512.5, pos_y: -128 };
+    expect(buildGraph([legacyTopic], []).nodes).toEqual(
+      buildGraph([plainTopic], []).nodes,
     );
   });
 
