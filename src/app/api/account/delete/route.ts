@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/dal";
 import { getStripeClient } from "@/lib/billing/stripe-client";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -127,6 +128,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (customerResult.error || subscriptionResult.error) {
+      reportServerError("account.billing_lookup_failed");
       return json(
         { error: "Could not verify billing. Your account was not deleted." },
         503,
@@ -140,6 +142,7 @@ export async function POST(request: NextRequest) {
       try {
         stripe = getStripeClient();
       } catch {
+        reportServerError("account.stripe_unavailable");
         return json(
           {
             error:
@@ -156,6 +159,7 @@ export async function POST(request: NextRequest) {
           await cancelKnownSubscriptions(stripe, subscriptions);
         }
       } catch {
+        reportServerError("account.stripe_cancel_failed");
         return json(
           {
             error:
@@ -171,6 +175,7 @@ export async function POST(request: NextRequest) {
       scope: "local",
     });
     if (signOutError) {
+      reportServerError("account.session_end_failed");
       return json(
         { error: "Could not end your session. Your account was not deleted." },
         503,
@@ -179,6 +184,7 @@ export async function POST(request: NextRequest) {
 
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
     if (deleteError) {
+      reportServerError("account.auth_delete_failed");
       return json(
         { error: "Could not delete your account. Please try again." },
         503,
@@ -187,6 +193,7 @@ export async function POST(request: NextRequest) {
 
     return json({ deleted: true });
   } catch {
+    reportServerError("account.delete_failed");
     return json(
       { error: "Could not delete your account. Please try again." },
       503,

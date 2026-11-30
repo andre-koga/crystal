@@ -20,6 +20,7 @@ import {
 import { chatRequestSchema, validateUserMessage } from "@/lib/chat/validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { providerSchema } from "@/lib/providers/provider-schema";
 import { TEACHER_INSTRUCTIONS } from "@/lib/teacher/prompt";
 
@@ -115,7 +116,10 @@ export async function POST(request: NextRequest) {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (threadError) return json({ error: "Could not load this thread." }, 500);
+  if (threadError) {
+    reportServerError("chat.storage_read_failed");
+    return json({ error: "Could not load this thread." }, 500);
+  }
   if (!thread) return json({ error: "Thread not found." }, 404);
 
   const { data: storedMessages, error: messagesError } = await supabase
@@ -126,6 +130,7 @@ export async function POST(request: NextRequest) {
     .order("created_at", { ascending: true });
 
   if (messagesError) {
+    reportServerError("chat.storage_read_failed");
     return json({ error: "Could not load this thread's history." }, 500);
   }
 
@@ -140,8 +145,12 @@ export async function POST(request: NextRequest) {
     await assertEntitlement(user.id, "message.create");
   } catch (error) {
     if (error instanceof EntitlementError) {
+      if (error.status === 503) {
+        reportServerError("chat.entitlement_check_failed");
+      }
       return json({ error: error.message }, error.status);
     }
+    reportServerError("chat.entitlement_check_failed");
     return json(
       { error: "Could not verify your plan. Please try again." },
       503,
@@ -167,8 +176,10 @@ export async function POST(request: NextRequest) {
       return json({ error: error.message }, 409);
     }
     if (error instanceof ProviderKeyUnreadableError) {
+      reportServerError("chat.provider_setup_failed");
       return json({ error: error.message }, 503);
     }
+    reportServerError("chat.provider_setup_failed");
     return json(
       {
         error:
@@ -189,6 +200,7 @@ export async function POST(request: NextRequest) {
     kind: validated.kind,
   });
   if (insertError) {
+    reportServerError("chat.persistence_failed");
     return json(
       { error: "Could not save your message. Please try again." },
       500,
@@ -211,6 +223,7 @@ export async function POST(request: NextRequest) {
       .eq("id", userMessageId)
       .eq("thread_id", thread.id)
       .eq("user_id", user.id);
+    reportServerError("chat.persistence_failed");
     return json(
       { error: "Could not update this thread. Please try again." },
       500,
@@ -253,7 +266,7 @@ export async function POST(request: NextRequest) {
       maxOutputTokens: 512,
       maxRetries: 0,
       abortSignal: request.signal,
-      onError: () => undefined,
+      onError: () => reportServerError("chat.stream_start_failed"),
     });
 
     const stream = toUIMessageStream({
@@ -266,13 +279,18 @@ export async function POST(request: NextRequest) {
         if (!content) return;
 
         // Do not let a database error leak into the streamed assistant response.
-        await admin.from("messages").insert({
-          thread_id: thread.id,
-          user_id: user.id,
-          role: "assistant",
-          content,
-          kind: "reply",
-        });
+        const { error: assistantMessageError } = await admin
+          .from("messages")
+          .insert({
+            thread_id: thread.id,
+            user_id: user.id,
+            role: "assistant",
+            content,
+            kind: "reply",
+          });
+        if (assistantMessageError) {
+          reportServerError("chat.assistant_message_persist_failed");
+        }
       },
     });
 
@@ -281,6 +299,7 @@ export async function POST(request: NextRequest) {
       headers: { "Cache-Control": "no-cache, no-transform" },
     });
   } catch {
+    reportServerError("chat.stream_start_failed");
     return json(
       {
         error:

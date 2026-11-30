@@ -7,7 +7,15 @@ import { ProviderKeysManager } from "./provider-keys-manager";
 
 export const metadata = { title: "API keys · Crystal" };
 
-async function APIKeysSettings() {
+type Props = {
+  searchParams: Promise<{
+    missing?: string | string[];
+    error?: string | string[];
+  }>;
+};
+
+async function APIKeysSettings({ searchParams }: Props) {
+  const query = await searchParams;
   const user = await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -31,10 +39,16 @@ async function APIKeysSettings() {
     return provider.success ? [{ ...key, provider: provider.data }] : [];
   });
 
-  return <ProviderKeysManager initialKeys={initialKeys} />;
+  return (
+    <ProviderKeysManager
+      initialKeys={initialKeys}
+      showMissingKeyNotice={query.missing === "1"}
+      showKeyLookupError={query.error === "key-lookup"}
+    />
+  );
 }
 
-export default function APIKeysPage() {
+export default function APIKeysPage(props: Props) {
   return (
     <main className="flex flex-1 flex-col items-center px-4 py-10 sm:px-6">
       <div className="w-full max-w-3xl">
@@ -52,6 +66,12 @@ export default function APIKeysPage() {
             Bring your own key. Crystal does not provide model access or charge
             you for model tokens.
           </p>
+          <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
+            Keys are encrypted before storage, never sent back to your browser,
+            and deliberately excluded from data exports. Crystal&apos;s server
+            uses them for provider requests; your provider bills your account
+            directly.
+          </p>
         </div>
         <Suspense
           fallback={
@@ -60,7 +80,7 @@ export default function APIKeysPage() {
             </p>
           }
         >
-          <APIKeysSettings />
+          <APIKeysSettings searchParams={props.searchParams} />
         </Suspense>
       </div>
     </main>
