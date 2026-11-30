@@ -214,6 +214,12 @@ export function KnowledgeGraph({
           >
             Billing
           </Link>
+          <Link
+            href="/settings/data"
+            className="border-border hover:bg-muted inline-flex h-7 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          >
+            Data
+          </Link>
           <form action={createUnplacedThread}>
             <Button type="submit" size="sm">
               New thread
