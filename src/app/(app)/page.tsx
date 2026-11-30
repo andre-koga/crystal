@@ -43,11 +43,11 @@ async function GraphHome() {
   const graphKey = [
     ...topics.map(
       (topic) =>
-        `${topic.id}:${topic.updated_at}:${topic.pos_x}:${topic.pos_y}`,
+        `${topic.id}:${topic.parent_id ?? ""}:${topic.updated_at}:${topic.pos_x}:${topic.pos_y}`,
     ),
-    ...relations.map((relation) => `edge:${relation.id}`),
-    ...threads.map(
-      (thread) => `thread:${thread.id}:${thread.topic_id}:${thread.updated_at}`,
+    ...relations.map(
+      (relation) =>
+        `edge:${relation.id}:${relation.source_topic_id}:${relation.target_topic_id}:${relation.label ?? ""}`,
     ),
   ].join("|");
 
