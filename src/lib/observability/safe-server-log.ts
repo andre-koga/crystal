@@ -20,7 +20,10 @@ export type SafeServerErrorCode =
   | "provider_key.persistence_failed"
   | "billing.checkout_failed"
   | "billing.portal_failed"
-  | "billing.webhook_sync_failed";
+  | "billing.webhook_sync_failed"
+  | "auth.callback_missing_code"
+  | "auth.callback_pkce_verifier_missing"
+  | "auth.callback_exchange_failed";
 
 // Vercel captures this event code in runtime logs. Never pass exception objects,
 // request data, user IDs, model output, keys, or Stripe/Supabase payloads here.

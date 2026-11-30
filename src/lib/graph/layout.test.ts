@@ -39,6 +39,8 @@ describe("knowledge graph layout", () => {
         id: `tree:${childTopicId}`,
         source: rootTopicId,
         target: childTopicId,
+        sourceHandle: expect.stringMatching(/^source-(top|right|bottom|left)$/),
+        targetHandle: expect.stringMatching(/^target-(top|right|bottom|left)$/),
       },
     ]);
     expect(graph.edges).toHaveLength(1);
@@ -127,6 +129,8 @@ describe("knowledge graph layout", () => {
     expect(edge?.source).toBe(rootTopicId);
     expect(edge?.target).toBe(childTopicId);
     expect(edge?.type).toBe("default");
+    expect(edge?.sourceHandle).toMatch(/^source-(top|right|bottom|left)$/);
+    expect(edge?.targetHandle).toMatch(/^target-(top|right|bottom|left)$/);
     expect(edge?.style?.strokeDasharray).toBe("3 5");
     expect(edge?.selectable).toBe(true);
   });

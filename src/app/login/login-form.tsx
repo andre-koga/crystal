@@ -8,17 +8,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 
-type Provider = "github" | "google";
-
 export function LoginForm() {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const searchParams = useSearchParams();
-  const hasError = searchParams.get("error") !== null;
+  const hasError = searchParams.get("error") === "auth";
 
   useEffect(() => {
-    if (hasError) toast.error("Sign-in failed. Please try again.");
+    if (hasError) {
+      toast.error(
+        "That sign-in link could not be verified. Request a fresh link and open it in the same browser.",
+      );
+    }
   }, [hasError]);
 
   async function sendMagicLink(event: React.FormEvent<HTMLFormElement>) {
@@ -37,20 +39,12 @@ export function LoginForm() {
     setSentTo(email);
   }
 
-  async function signInWith(provider: Provider) {
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-    if (error) toast.error(error.message);
-  }
-
   if (sentTo) {
     return (
       <p className="text-muted-foreground text-sm">
-        We sent a sign-in link to <strong>{sentTo}</strong>. Open it on this
-        device to continue.
+        We sent a sign-in link to <strong>{sentTo}</strong>. Open it in the same
+        browser you used to request it. If your mail app opens another browser,
+        copy the link into the original browser.
       </p>
     );
   }
@@ -72,19 +66,6 @@ export function LoginForm() {
           {pending ? "Sending…" : "Email me a sign-in link"}
         </Button>
       </form>
-      <div className="text-muted-foreground flex items-center gap-3 text-xs">
-        <span className="bg-border h-px flex-1" />
-        or
-        <span className="bg-border h-px flex-1" />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Button variant="outline" onClick={() => signInWith("github")}>
-          GitHub
-        </Button>
-        <Button variant="outline" onClick={() => signInWith("google")}>
-          Google
-        </Button>
-      </div>
     </div>
   );
 }
