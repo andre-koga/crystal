@@ -11,7 +11,7 @@ async function GraphHome() {
     supabase
       .from("topics")
       .select(
-        "id,user_id,parent_id,title,summary,pos_x,pos_y,created_by,created_at,updated_at",
+        "id,user_id,parent_id,title,summary,created_by,created_at,updated_at",
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: true }),
@@ -42,8 +42,7 @@ async function GraphHome() {
   const threads = (threadResult.data ?? []) as GraphThread[];
   const graphKey = [
     ...topics.map(
-      (topic) =>
-        `${topic.id}:${topic.parent_id ?? ""}:${topic.updated_at}:${topic.pos_x}:${topic.pos_y}`,
+      (topic) => `${topic.id}:${topic.parent_id ?? ""}:${topic.updated_at}`,
     ),
     ...relations.map(
       (relation) =>

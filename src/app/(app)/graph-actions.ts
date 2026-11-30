@@ -124,38 +124,6 @@ export async function updateTopicSummary(input: {
   return { ok: true };
 }
 
-export async function saveTopicPosition(input: {
-  topicId: string;
-  x: number;
-  y: number;
-}): Promise<GraphActionResult> {
-  const parsedId = topicIdSchema.safeParse(input?.topicId);
-  if (
-    !parsedId.success ||
-    !Number.isFinite(input?.x) ||
-    !Number.isFinite(input?.y) ||
-    Math.abs(input.x) > 100_000 ||
-    Math.abs(input.y) > 100_000
-  ) {
-    return { ok: false, error: "Could not save this topic position." };
-  }
-
-  const user = await requireUser();
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("topics")
-    .update({ pos_x: input.x, pos_y: input.y })
-    .eq("id", parsedId.data)
-    .eq("user_id", user.id)
-    .select("id")
-    .maybeSingle();
-
-  if (error || !data) {
-    return { ok: false, error: "Could not save this topic position." };
-  }
-  return { ok: true };
-}
-
 export async function deleteTopic(topicId: string): Promise<GraphActionResult> {
   const parsedId = topicIdSchema.safeParse(topicId);
   if (!parsedId.success) {
