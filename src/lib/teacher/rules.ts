@@ -1,0 +1,2 @@
+export const MIN_EXPLANATION_LENGTH = 150;
+export const MAX_CHAT_MESSAGE_LENGTH = 50_000;
