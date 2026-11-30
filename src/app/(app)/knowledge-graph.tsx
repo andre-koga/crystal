@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Background,
-  BackgroundVariant,
   Controls,
   Handle,
   MiniMap,
@@ -18,7 +16,7 @@ import {
   type OnNodeDrag,
   type OnConnect,
 } from "@xyflow/react";
-import { buildGraph, ROOT_ID } from "@/lib/graph/layout";
+import { buildGraph } from "@/lib/graph/layout";
 import { threadsForTopic } from "@/lib/graph/threads";
 import type {
   GraphEdge,
@@ -26,7 +24,6 @@ import type {
   GraphRelation,
   GraphThread,
   GraphTopic,
-  RootGraphNode,
   TopicGraphNode,
 } from "@/lib/graph/types";
 import { toast } from "sonner";
@@ -45,51 +42,103 @@ import {
   updateTopicSummary,
 } from "./graph-actions";
 
-function RootNodeView({ data, selected }: NodeProps<RootGraphNode>) {
-  return (
-    <div
-      className={`bg-primary text-primary-foreground relative flex h-[72px] w-[126px] items-center justify-center rounded-full border-2 shadow-lg transition ${selected ? "border-primary/40 ring-primary/20 ring-4" : "border-background"}`}
-    >
-      <span className="text-sm font-semibold tracking-[0.22em]">
-        {data.label}
-      </span>
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!border-background !bg-primary !size-2 !border-2"
-      />
-    </div>
-  );
-}
-
 function TopicNodeView({ data, selected }: NodeProps<TopicGraphNode>) {
+  const color =
+    data.createdBy === "ai" ? "bg-amber-400" : "bg-sky-300 dark:bg-sky-400";
+  const labelVisibility =
+    data.showLabel || selected
+      ? "opacity-90"
+      : "opacity-0 group-hover:opacity-100";
+
   return (
     <div
-      className={`bg-card relative w-[228px] rounded-xl border px-4 py-3 shadow-sm transition ${selected ? "border-primary ring-primary/20 shadow-md ring-2" : "border-border hover:border-primary/50"}`}
+      aria-label={data.title}
+      className="group relative flex h-[18px] w-[18px] items-center justify-center"
     >
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="!border-background !bg-primary !size-2 !border-2"
+      <span
+        aria-hidden="true"
+        className={`border-background rounded-full border shadow-md transition ${color} ${selected ? "ring-primary/40 ring-2" : "group-hover:scale-125"}`}
+        style={{ height: data.nodeSize, width: data.nodeSize }}
       />
-      <p className="line-clamp-2 text-sm leading-5 font-medium">{data.title}</p>
-      <p className="text-muted-foreground mt-1 line-clamp-2 min-h-4 text-xs leading-4">
-        {data.summary ||
-          (data.createdBy === "ai" ? "AI-placed topic" : "Topic")}
-      </p>
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!border-background !bg-primary !size-2 !border-2"
-      />
+      <span
+        className={`text-foreground pointer-events-none absolute top-1/2 left-full ml-2 -translate-y-1/2 text-[11px] leading-none font-medium whitespace-nowrap transition-opacity ${labelVisibility}`}
+      >
+        {data.title}
+      </span>
+      <GraphNodeHandles />
     </div>
   );
 }
 
 const nodeTypes: NodeTypes = {
-  root: RootNodeView,
   topic: TopicNodeView,
 };
+
+function GraphNodeHandles() {
+  const handleClass =
+    "!size-2 !border-0 !bg-transparent !opacity-0 transition-opacity group-hover:!opacity-100";
+
+  return (
+    <>
+      <Handle
+        id="target-top"
+        type="target"
+        position={Position.Top}
+        style={{ left: "38%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="source-top"
+        type="source"
+        position={Position.Top}
+        style={{ left: "62%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="target-right"
+        type="target"
+        position={Position.Right}
+        style={{ top: "38%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="source-right"
+        type="source"
+        position={Position.Right}
+        style={{ top: "62%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="target-bottom"
+        type="target"
+        position={Position.Bottom}
+        style={{ left: "38%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="source-bottom"
+        type="source"
+        position={Position.Bottom}
+        style={{ left: "62%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="target-left"
+        type="target"
+        position={Position.Left}
+        style={{ top: "38%" }}
+        className={handleClass}
+      />
+      <Handle
+        id="source-left"
+        type="source"
+        position={Position.Left}
+        style={{ top: "62%" }}
+        className={handleClass}
+      />
+    </>
+  );
+}
 
 export function KnowledgeGraph({
   topics,
@@ -157,7 +206,7 @@ export function KnowledgeGraph({
 
   const onNodeClick = useCallback(
     (_event: React.MouseEvent, node: GraphNode) => {
-      setSelectedTopicId(node.id === ROOT_ID ? null : node.id);
+      setSelectedTopicId(node.id);
       setSelectedRelationId(null);
     },
     [],
@@ -180,12 +229,6 @@ export function KnowledgeGraph({
   const onConnect: OnConnect = useCallback(
     (connection: Connection) => {
       if (!linkMode || !connection.source || !connection.target) return;
-      if (connection.source === ROOT_ID || connection.target === ROOT_ID) {
-        toast.error(
-          "The YOU root is already connected to your top-level topics.",
-        );
-        return;
-      }
       if (connection.source === connection.target) {
         toast.error("Connect two different topics.");
         return;
@@ -206,7 +249,6 @@ export function KnowledgeGraph({
   );
 
   const onNodeDragStop = useCallback<OnNodeDrag<GraphNode>>((_event, node) => {
-    if (node.id === ROOT_ID) return;
     void saveTopicPosition({
       topicId: node.id,
       x: node.position.x,
@@ -271,8 +313,7 @@ export function KnowledgeGraph({
 
       {linkMode && (
         <p className="bg-secondary/50 border-b px-4 py-2 text-center text-xs sm:px-6">
-          Drag from one topic&apos;s right handle to another topic&apos;s left
-          handle to connect them.
+          Drag from one topic&apos;s handle to another to connect them.
         </p>
       )}
 
@@ -303,15 +344,12 @@ export function KnowledgeGraph({
             maxZoom={2}
             defaultEdgeOptions={{ type: "default" }}
           >
-            <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} />
             <Controls position="bottom-left" />
             <MiniMap
               position="bottom-right"
               pannable
               zoomable
-              nodeColor={(node) =>
-                node.id === ROOT_ID ? "#7465d7" : "#a8a2d8"
-              }
+              nodeColor={() => "#a8a2d8"}
             />
           </ReactFlow>
           {topics.length === 0 && (

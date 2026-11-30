@@ -34,9 +34,9 @@ export type TopicNodeData = {
   title: string;
   summary: string;
   createdBy: string;
+  nodeSize: number;
+  showLabel: boolean;
 };
-export type RootNodeData = { label: string };
 export type TopicGraphNode = Node<TopicNodeData, "topic">;
-export type RootGraphNode = Node<RootNodeData, "root">;
-export type GraphNode = TopicGraphNode | RootGraphNode;
+export type GraphNode = TopicGraphNode;
 export type GraphEdge = Edge<{ relationId?: string }, "default">;
