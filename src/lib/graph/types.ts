@@ -39,4 +39,4 @@ export type RootNodeData = { label: string };
 export type TopicGraphNode = Node<TopicNodeData, "topic">;
 export type RootGraphNode = Node<RootNodeData, "root">;
 export type GraphNode = TopicGraphNode | RootGraphNode;
-export type GraphEdge = Edge<{ relationId?: string }, "smoothstep">;
+export type GraphEdge = Edge<{ relationId?: string }, "default">;

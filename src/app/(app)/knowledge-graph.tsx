@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Background,
@@ -102,17 +102,53 @@ export function KnowledgeGraph({
   threads: GraphThread[];
   userEmail: string;
 }) {
-  const initialGraph = useMemo(
-    () => buildGraph(topics, relations),
-    [topics, relations],
+  const [initialGraph] = useState(() => buildGraph(topics, relations));
+  const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>(
+    initialGraph.seedNodes,
   );
-  const [nodes, , onNodesChange] = useNodesState<GraphNode>(initialGraph.nodes);
   const [edges, , onEdgesChange] = useEdgesState<GraphEdge>(initialGraph.edges);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(
     null,
   );
   const [linkMode, setLinkMode] = useState(false);
+  const layoutAnimationFrame = useRef<number | null>(null);
+
+  useEffect(() => {
+    let frameIndex = 1;
+    const frames = initialGraph.frames;
+    if (frameIndex >= frames.length) return;
+
+    const applyNextFrame = () => {
+      const positions = frames[frameIndex];
+      setNodes((currentNodes) =>
+        currentNodes.map((node) => {
+          const position = positions.get(node.id);
+          return position ? { ...node, position } : node;
+        }),
+      );
+      frameIndex += 1;
+
+      layoutAnimationFrame.current =
+        frameIndex < frames.length
+          ? requestAnimationFrame(applyNextFrame)
+          : null;
+    };
+
+    layoutAnimationFrame.current = requestAnimationFrame(applyNextFrame);
+    return () => {
+      if (layoutAnimationFrame.current !== null) {
+        cancelAnimationFrame(layoutAnimationFrame.current);
+      }
+    };
+  }, [initialGraph.frames, setNodes]);
+
+  const stopLayoutAnimation = useCallback(() => {
+    if (layoutAnimationFrame.current !== null) {
+      cancelAnimationFrame(layoutAnimationFrame.current);
+      layoutAnimationFrame.current = null;
+    }
+  }, []);
 
   const selectedTopic =
     topics.find((topic) => topic.id === selectedTopicId) ?? null;
@@ -254,6 +290,7 @@ export function KnowledgeGraph({
             onNodeClick={onNodeClick}
             onEdgeClick={onEdgeClick}
             onPaneClick={onPaneClick}
+            onNodeDragStart={stopLayoutAnimation}
             onNodeDragStop={onNodeDragStop}
             onConnect={onConnect}
             nodesConnectable={linkMode}
@@ -264,7 +301,7 @@ export function KnowledgeGraph({
             fitViewOptions={{ padding: 0.25, maxZoom: 1.25 }}
             minZoom={0.15}
             maxZoom={2}
-            defaultEdgeOptions={{ type: "smoothstep" }}
+            defaultEdgeOptions={{ type: "default" }}
           >
             <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} />
             <Controls position="bottom-left" />
