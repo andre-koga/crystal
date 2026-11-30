@@ -6,18 +6,15 @@ import type {
   TopicGraphNode,
 } from "./types";
 
-export const ROOT_ID = "you";
-export const ROOT_WIDTH = 126;
-export const ROOT_HEIGHT = 72;
-export const TOPIC_WIDTH = 228;
-export const TOPIC_HEIGHT = 88;
+export const TOPIC_WIDTH = 18;
+export const TOPIC_HEIGHT = 18;
 
-const ROOT_LINK_DISTANCE = 330;
-const TREE_LINK_DISTANCE = 280;
-const RELATED_LINK_DISTANCE = 250;
-const CHARGE_STRENGTH = 26_000;
-const COLLISION_GAP = 34;
-const DAMPING = 0.76;
+const CENTER_SEED_RADIUS = 170;
+const TREE_LINK_DISTANCE = 140;
+const RELATED_LINK_DISTANCE = 125;
+const CHARGE_STRENGTH = 8_500;
+const COLLISION_GAP = 18;
+const DAMPING = 0.82;
 
 type Point = { x: number; y: number };
 
@@ -28,8 +25,6 @@ type SimNode = {
   vx: number;
   vy: number;
   radius: number;
-  mobility: number;
-  anchor: Point | null;
 };
 
 type SimLink = {
@@ -38,6 +33,8 @@ type SimLink = {
   distance: number;
   strength: number;
 };
+
+type HandleSide = "top" | "right" | "bottom" | "left";
 
 function stableUnit(seed: string) {
   let hash = 2166136261;
@@ -56,6 +53,21 @@ function hasSavedPosition(topic: GraphTopic) {
   return Number.isFinite(topic.pos_x) && Number.isFinite(topic.pos_y);
 }
 
+function edgeHandleSides(source: Point, target: Point) {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0
+      ? { source: "right" as HandleSide, target: "left" as HandleSide }
+      : { source: "left" as HandleSide, target: "right" as HandleSide };
+  }
+
+  return dy >= 0
+    ? { source: "bottom" as HandleSide, target: "top" as HandleSide }
+    : { source: "top" as HandleSide, target: "bottom" as HandleSide };
+}
+
 function seedTopicPositions(topics: GraphTopic[]) {
   const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
   const topLevelTopics = topics
@@ -64,7 +76,7 @@ function seedTopicPositions(topics: GraphTopic[]) {
   const rootIndex = new Map(
     topLevelTopics.map((topic, index) => [topic.id, index]),
   );
-  const positionById = new Map<string, Point>([[ROOT_ID, { x: 0, y: 0 }]]);
+  const positionById = new Map<string, Point>();
   const resolving = new Set<string>();
 
   const seed = (topic: GraphTopic): Point => {
@@ -83,8 +95,8 @@ function seedTopicPositions(topics: GraphTopic[]) {
     if (resolving.has(topic.id)) {
       const angle = stableAngle(topic.id);
       return {
-        x: Math.cos(angle) * ROOT_LINK_DISTANCE,
-        y: Math.sin(angle) * ROOT_LINK_DISTANCE,
+        x: Math.cos(angle) * CENTER_SEED_RADIUS,
+        y: Math.sin(angle) * CENTER_SEED_RADIUS,
       };
     }
 
@@ -104,7 +116,7 @@ function seedTopicPositions(topics: GraphTopic[]) {
       const index = rootIndex.get(topic.id) ?? 0;
       const count = Math.max(topLevelTopics.length, 1);
       const angle = -Math.PI / 2 + (Math.PI * 2 * (index + 0.5)) / count;
-      const radius = ROOT_LINK_DISTANCE + stableUnit(`${topic.id}:r`) * 42;
+      const radius = CENTER_SEED_RADIUS + stableUnit(`${topic.id}:r`) * 42;
       point = {
         x: Math.cos(angle) * radius,
         y: Math.sin(angle) * radius,
@@ -120,27 +132,15 @@ function seedTopicPositions(topics: GraphTopic[]) {
   return positionById;
 }
 
-function settlePositions(
-  nodes: GraphNode[],
-  edges: GraphEdge[],
-  savedPositions: Map<string, Point>,
-) {
-  const simNodes: SimNode[] = nodes.map((node) => {
-    const isRoot = node.id === ROOT_ID;
-    const width = isRoot ? ROOT_WIDTH : TOPIC_WIDTH;
-    const height = isRoot ? ROOT_HEIGHT : TOPIC_HEIGHT;
-    const saved = savedPositions.get(node.id) ?? null;
-    return {
-      id: node.id,
-      x: node.position.x + width / 2,
-      y: node.position.y + height / 2,
-      vx: 0,
-      vy: 0,
-      radius: Math.hypot(width / 2, height / 2),
-      mobility: isRoot ? 0 : saved ? 0.48 : 1,
-      anchor: saved,
-    };
-  });
+function settlePositions(nodes: GraphNode[], edges: GraphEdge[]) {
+  const simNodes: SimNode[] = nodes.map((node) => ({
+    id: node.id,
+    x: node.position.x + TOPIC_WIDTH / 2,
+    y: node.position.y + TOPIC_HEIGHT / 2,
+    vx: 0,
+    vy: 0,
+    radius: Math.hypot(TOPIC_WIDTH / 2, TOPIC_HEIGHT / 2),
+  }));
 
   const nodeById = new Map(simNodes.map((node) => [node.id, node]));
   const links: SimLink[] = edges.flatMap((edge) => {
@@ -153,13 +153,8 @@ function settlePositions(
       {
         source,
         target,
-        distance:
-          source.id === ROOT_ID
-            ? ROOT_LINK_DISTANCE
-            : isRelated
-              ? RELATED_LINK_DISTANCE
-              : TREE_LINK_DISTANCE,
-        strength: isRelated ? 0.022 : 0.03,
+        distance: isRelated ? RELATED_LINK_DISTANCE : TREE_LINK_DISTANCE,
+        strength: isRelated ? 0.025 : 0.035,
       },
     ];
   });
@@ -171,11 +166,10 @@ function settlePositions(
   const frameInterval = Math.max(1, Math.ceil(iterations / 24));
   const snapshot = () =>
     new Map(
-      simNodes.map((node) => {
-        const width = node.id === ROOT_ID ? ROOT_WIDTH : TOPIC_WIDTH;
-        const height = node.id === ROOT_ID ? ROOT_HEIGHT : TOPIC_HEIGHT;
-        return [node.id, { x: node.x - width / 2, y: node.y - height / 2 }];
-      }),
+      simNodes.map((node) => [
+        node.id,
+        { x: node.x - TOPIC_WIDTH / 2, y: node.y - TOPIC_HEIGHT / 2 },
+      ]),
     );
   const frames = [snapshot()];
   if (simNodes.length < 2) {
@@ -205,19 +199,19 @@ function settlePositions(
         const unitY = dy / distance;
         const charge =
           Math.min(3.2, CHARGE_STRENGTH / (distance * distance)) * alpha;
-        a.vx -= unitX * charge * a.mobility;
-        a.vy -= unitY * charge * a.mobility;
-        b.vx += unitX * charge * b.mobility;
-        b.vy += unitY * charge * b.mobility;
+        a.vx -= unitX * charge;
+        a.vy -= unitY * charge;
+        b.vx += unitX * charge;
+        b.vy += unitY * charge;
 
         const minimumDistance = a.radius + b.radius + COLLISION_GAP;
         if (distance < minimumDistance) {
           const collision =
             Math.min(8, (minimumDistance - distance) * 0.085) * alpha;
-          a.vx -= unitX * collision * a.mobility;
-          a.vy -= unitY * collision * a.mobility;
-          b.vx += unitX * collision * b.mobility;
-          b.vy += unitY * collision * b.mobility;
+          a.vx -= unitX * collision;
+          a.vy -= unitY * collision;
+          b.vx += unitX * collision;
+          b.vy += unitY * collision;
         }
       }
     }
@@ -230,22 +224,15 @@ function settlePositions(
       const forceX = (dx / distance) * force;
       const forceY = (dy / distance) * force;
 
-      link.source.vx += forceX * link.source.mobility;
-      link.source.vy += forceY * link.source.mobility;
-      link.target.vx -= forceX * link.target.mobility;
-      link.target.vy -= forceY * link.target.mobility;
+      link.source.vx += forceX;
+      link.source.vy += forceY;
+      link.target.vx -= forceX;
+      link.target.vy -= forceY;
     }
 
     for (const node of simNodes) {
-      if (node.mobility === 0) continue;
-
       node.vx -= node.x * 0.0011 * alpha;
       node.vy -= node.y * 0.0011 * alpha;
-
-      if (node.anchor) {
-        node.vx += (node.anchor.x - node.x) * 0.035 * alpha;
-        node.vy += (node.anchor.y - node.y) * 0.035 * alpha;
-      }
 
       node.vx = Math.max(-18, Math.min(18, node.vx * DAMPING));
       node.vy = Math.max(-18, Math.min(18, node.vy * DAMPING));
@@ -263,76 +250,111 @@ function settlePositions(
 
 export function buildGraph(topics: GraphTopic[], relations: GraphRelation[]) {
   const seededPositions = seedTopicPositions(topics);
-  const savedPositions = new Map(
-    topics.filter(hasSavedPosition).map((topic) => [
-      topic.id,
-      {
-        x: topic.pos_x! + TOPIC_WIDTH / 2,
-        y: topic.pos_y! + TOPIC_HEIGHT / 2,
-      },
-    ]),
-  );
+  const degreeById = new Map(topics.map((topic) => [topic.id, 0]));
+  const topicIds = new Set(topics.map((topic) => topic.id));
+  for (const topic of topics) {
+    if (topic.parent_id && topicIds.has(topic.parent_id)) {
+      degreeById.set(topic.id, (degreeById.get(topic.id) ?? 0) + 1);
+      degreeById.set(
+        topic.parent_id,
+        (degreeById.get(topic.parent_id) ?? 0) + 1,
+      );
+    }
+  }
+  for (const relation of relations) {
+    degreeById.set(
+      relation.source_topic_id,
+      (degreeById.get(relation.source_topic_id) ?? 0) + 1,
+    );
+    degreeById.set(
+      relation.target_topic_id,
+      (degreeById.get(relation.target_topic_id) ?? 0) + 1,
+    );
+  }
 
-  const initialNodes: GraphNode[] = [
-    {
-      id: ROOT_ID,
-      type: "root",
+  const initialNodes: GraphNode[] = topics.map((topic): TopicGraphNode => {
+    const center = seededPositions.get(topic.id) ?? { x: 0, y: 0 };
+    return {
+      id: topic.id,
+      type: "topic",
       position: {
-        x: -ROOT_WIDTH / 2,
-        y: -ROOT_HEIGHT / 2,
+        x: center.x - TOPIC_WIDTH / 2,
+        y: center.y - TOPIC_HEIGHT / 2,
       },
-      data: { label: "YOU" },
-      draggable: false,
-      selectable: true,
-    },
-    ...topics.map((topic): TopicGraphNode => {
-      const center = seededPositions.get(topic.id) ?? { x: 0, y: 0 };
-      return {
-        id: topic.id,
-        type: "topic",
-        position: {
-          x: center.x - TOPIC_WIDTH / 2,
-          y: center.y - TOPIC_HEIGHT / 2,
-        },
-        data: {
-          title: topic.title,
-          summary: topic.summary,
-          createdBy: topic.created_by,
-        },
-      };
-    }),
-  ];
+      data: {
+        title: topic.title,
+        summary: topic.summary,
+        createdBy: topic.created_by,
+        nodeSize: Math.min(
+          18,
+          9 + Math.sqrt(degreeById.get(topic.id) ?? 0) * 2,
+        ),
+        showLabel: topics.length <= 18,
+      },
+    };
+  });
 
-  const treeEdges: GraphEdge[] = topics.map((topic) => ({
-    id: `tree:${topic.id}`,
-    source: topic.parent_id ?? ROOT_ID,
-    target: topic.id,
-    type: "default",
-    style: { stroke: "#9299a6", strokeWidth: 1.5 },
-    selectable: false,
-    deletable: false,
-  }));
-  const relationEdges: GraphEdge[] = relations.map((relation) => ({
-    id: `related:${relation.id}`,
-    source: relation.source_topic_id,
-    target: relation.target_topic_id,
-    type: "default",
-    data: { relationId: relation.id },
-    label: relation.label ?? undefined,
-    style: { stroke: "#7666d8", strokeWidth: 1.75, strokeDasharray: "7 5" },
-    selectable: true,
-    deletable: false,
-  }));
+  const treeEdges: GraphEdge[] = topics
+    .filter(
+      (topic) => topic.parent_id !== null && topicIds.has(topic.parent_id),
+    )
+    .map((topic) => ({
+      id: `tree:${topic.id}`,
+      source: topic.parent_id!,
+      target: topic.id,
+      type: "default",
+      style: { stroke: "#94a3b8", strokeWidth: 1, opacity: 0.45 },
+      selectable: false,
+      deletable: false,
+    }));
+  const relationEdges: GraphEdge[] = relations
+    .filter(
+      (relation) =>
+        topicIds.has(relation.source_topic_id) &&
+        topicIds.has(relation.target_topic_id),
+    )
+    .map((relation) => ({
+      id: `related:${relation.id}`,
+      source: relation.source_topic_id,
+      target: relation.target_topic_id,
+      type: "default",
+      data: { relationId: relation.id },
+      label: relation.label ?? undefined,
+      style: {
+        stroke: "#a78bfa",
+        strokeWidth: 1.25,
+        strokeDasharray: "3 5",
+        opacity: 0.7,
+      },
+      selectable: true,
+      deletable: false,
+    }));
   const edges = [...treeEdges, ...relationEdges];
   const { positions: settledPositions, frames } = settlePositions(
     initialNodes,
     edges,
-    savedPositions,
   );
   const nodes = initialNodes.map((node) => ({
     ...node,
     position: settledPositions.get(node.id) ?? node.position,
   }));
+  const edgesWithDirectionalHandles = edges.map((edge) => {
+    const source = settledPositions.get(edge.source);
+    const target = settledPositions.get(edge.target);
+    if (!source || !target) return edge;
 
-  return { nodes, seedNodes: initialNodes, edges, frames };
+    const sides = edgeHandleSides(source, target);
+    return {
+      ...edge,
+      sourceHandle: `source-${sides.source}`,
+      targetHandle: `target-${sides.target}`,
+    };
+  });
+
+  return {
+    nodes,
+    seedNodes: initialNodes,
+    edges: edgesWithDirectionalHandles,
+    frames,
+  };
 }

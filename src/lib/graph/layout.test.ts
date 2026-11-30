@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph, ROOT_ID } from "./layout";
+import { buildGraph } from "./layout";
 import type { GraphRelation, GraphTopic } from "./types";
 
 const rootTopicId = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -23,7 +23,7 @@ function topic(overrides: Partial<GraphTopic> & { id: string }): GraphTopic {
 }
 
 describe("knowledge graph layout", () => {
-  it("adds the virtual YOU root and maps the topic hierarchy to edges", () => {
+  it("renders only real topics and connects actual parent-child relationships", () => {
     const topics = [
       topic({ id: rootTopicId, title: "Physics" }),
       topic({ id: childTopicId, title: "Optics", parent_id: rootTopicId }),
@@ -31,34 +31,46 @@ describe("knowledge graph layout", () => {
     const graph = buildGraph(topics, []);
 
     expect(graph.nodes.map((node) => node.id)).toEqual([
-      ROOT_ID,
       rootTopicId,
       childTopicId,
     ]);
-    expect(graph.nodes[0]).toMatchObject({
-      type: "root",
-      data: { label: "YOU" },
-      draggable: false,
-    });
-    expect(graph.nodes[0].position).toEqual({ x: -63, y: -36 });
     expect(graph.edges).toMatchObject([
-      { id: `tree:${rootTopicId}`, source: ROOT_ID, target: rootTopicId },
       {
         id: `tree:${childTopicId}`,
         source: rootTopicId,
         target: childTopicId,
       },
     ]);
+    expect(graph.edges).toHaveLength(1);
     expect(
-      graph.nodes.slice(1).every((node) => Number.isFinite(node.position.x)),
+      graph.nodes.every(
+        (node) =>
+          Number.isFinite(node.position.x) && Number.isFinite(node.position.y),
+      ),
     ).toBe(true);
     expect(graph.edges.every((edge) => edge.type === "default")).toBe(true);
+    const firstTopic = graph.nodes.find((node) => node.type === "topic");
+    expect(firstTopic?.data.showLabel).toBe(true);
+    expect(firstTopic?.data.nodeSize).toBeGreaterThan(0);
     expect(
-      Math.abs(graph.nodes[1].position.x - graph.nodes[2].position.x),
+      Math.abs(graph.nodes[0].position.x - graph.nodes[1].position.x),
     ).toBeGreaterThan(1);
     expect(
-      Math.abs(graph.nodes[1].position.y - graph.nodes[2].position.y),
+      Math.abs(graph.nodes[0].position.y - graph.nodes[1].position.y),
     ).toBeGreaterThan(1);
+  });
+
+  it("leaves unlinked top-level topics as independent graph nodes", () => {
+    const graph = buildGraph(
+      [topic({ id: rootTopicId }), topic({ id: childTopicId })],
+      [],
+    );
+
+    expect(graph.nodes.map((node) => node.id)).toEqual([
+      rootTopicId,
+      childTopicId,
+    ]);
+    expect(graph.edges).toEqual([]);
   });
 
   it("uses saved positions as deterministic starting points for the physics layout", () => {
@@ -67,25 +79,31 @@ describe("knowledge graph layout", () => {
     const repeatedGraph = buildGraph([savedTopic], []);
     const unplacedGraph = buildGraph([topic({ id: rootTopicId })], []);
 
-    expect(graph.nodes[1].position).toEqual(repeatedGraph.nodes[1].position);
-    expect(graph.nodes[1].position).not.toEqual({ x: 512.5, y: -128 });
-    expect(graph.nodes[1].position).not.toEqual(
-      unplacedGraph.nodes[1].position,
+    expect(graph.nodes[0].position).toEqual(repeatedGraph.nodes[0].position);
+    expect(graph.nodes[0].position).toEqual({ x: 512.5, y: -128 });
+    expect(graph.nodes[0].position).not.toEqual(
+      unplacedGraph.nodes[0].position,
     );
   });
 
   it("exposes physics frames from the seeded layout through its settled positions", () => {
-    const graph = buildGraph([topic({ id: rootTopicId })], []);
+    const graph = buildGraph(
+      [
+        topic({ id: rootTopicId }),
+        topic({ id: childTopicId, parent_id: rootTopicId }),
+      ],
+      [],
+    );
 
     expect(graph.frames.length).toBeGreaterThan(1);
     expect(graph.frames[0].get(rootTopicId)).toEqual(
-      graph.seedNodes[1].position,
+      graph.seedNodes[0].position,
     );
     expect(graph.frames.at(-1)?.get(rootTopicId)).toEqual(
-      graph.nodes[1].position,
+      graph.nodes[0].position,
     );
     expect(graph.frames[0].get(rootTopicId)).not.toEqual(
-      graph.nodes[1].position,
+      graph.nodes[0].position,
     );
   });
 
@@ -109,7 +127,7 @@ describe("knowledge graph layout", () => {
     expect(edge?.source).toBe(rootTopicId);
     expect(edge?.target).toBe(childTopicId);
     expect(edge?.type).toBe("default");
-    expect(edge?.style?.strokeDasharray).toBe("7 5");
+    expect(edge?.style?.strokeDasharray).toBe("3 5");
     expect(edge?.selectable).toBe(true);
   });
 });
