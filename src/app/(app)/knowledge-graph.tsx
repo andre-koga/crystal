@@ -19,6 +19,7 @@ import {
   type OnConnect,
 } from "@xyflow/react";
 import { buildGraph, ROOT_ID } from "@/lib/graph/layout";
+import { threadsForTopic } from "@/lib/graph/threads";
 import type {
   GraphEdge,
   GraphNode,
@@ -327,9 +328,7 @@ function TopicInspector({
         );
       })
     : [];
-  const visibleThreads = threads
-    .filter((thread) => thread.topic_id === (topic?.id ?? null))
-    .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+  const visibleThreads = threadsForTopic(threads, topic?.id ?? null);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
