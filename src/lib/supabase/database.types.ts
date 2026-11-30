@@ -197,7 +197,17 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "apply_thread_placement":
+{ Args: { "p_decision": Json,"p_thread_id": string,"p_user_id": string }; Returns: {
+              "action": string,"event_id": string,"title": string,"topic_id": string
+            }[]
+                           },
+"move_thread_placement":
+{ Args: { "p_event_id": string,"p_topic_id": Json,"p_user_id": string }; Returns: string
+                           },
+"undo_thread_placement":
+{ Args: { "p_event_id": string,"p_user_id": string }; Returns: string
+                           }
           }
           Enums: {
             [_ in never]: never

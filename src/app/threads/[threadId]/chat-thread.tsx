@@ -1,14 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MIN_EXPLANATION_LENGTH } from "@/lib/teacher/rules";
+import {
+  autoPlaceThread,
+  moveThreadPlacement,
+  undoThreadPlacement,
+} from "@/app/(app)/placement-actions";
+
+type MoveTarget = { id: string; title: string };
+type PlacementState = { eventId: string };
 
 type ChatThreadProps = {
   threadId: string;
+  topicId: string | null;
+  topicTitle: string | null;
+  moveTargets: MoveTarget[];
   initialMessages: UIMessage[];
   hasExplanation: boolean;
 };
@@ -22,12 +34,26 @@ function textFromMessage(message: UIMessage) {
 
 export function ChatThread({
   threadId,
+  topicId,
+  topicTitle,
+  moveTargets,
   initialMessages,
   hasExplanation: initialHasExplanation,
 }: ChatThreadProps) {
   const [draft, setDraft] = useState("");
   const [hasExplanation, setHasExplanation] = useState(initialHasExplanation);
+  const [placementTopic, setPlacementTopic] = useState<{
+    id: string | null;
+    title: string | null;
+  } | null>(null);
+  const currentTopicId = placementTopic === null ? topicId : placementTopic.id;
+  const currentTopicTitle =
+    placementTopic === null ? topicTitle : placementTopic.title;
+  const [placement, setPlacement] = useState<PlacementState | null>(null);
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [moveTargetId, setMoveTargetId] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const placementStarted = useRef(false);
 
   const transport = useMemo(
     () =>
@@ -51,6 +77,115 @@ export function ChatThread({
     generateId: () => crypto.randomUUID(),
     onFinish: () => setHasExplanation(true),
   });
+
+  const handleUndo = useCallback(async (target: PlacementState) => {
+    try {
+      const result = await undoThreadPlacement(target.eventId);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setPlacementTopic({ id: null, title: null });
+      setPlacement(null);
+      setMoveDialogOpen(false);
+      toast.success("Placement undone. This thread is back under YOU.");
+    } catch {
+      toast.error("Could not undo this placement safely.");
+    }
+  }, []);
+
+  const handleMove = useCallback(async () => {
+    if (!placement) return;
+    const targetId = moveTargetId || null;
+    try {
+      const result = await moveThreadPlacement({
+        eventId: placement.eventId,
+        topicId: targetId,
+      });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      const targetTitle =
+        moveTargets.find((target) => target.id === targetId)?.title ?? null;
+      setPlacementTopic({ id: targetId, title: targetTitle });
+      setMoveDialogOpen(false);
+      toast.success(
+        targetTitle ? `Moved to ${targetTitle}.` : "Moved back under YOU.",
+        {
+          action: {
+            label: "Undo placement",
+            onClick: () => void handleUndo(placement),
+          },
+        },
+      );
+    } catch {
+      toast.error("Could not move this thread.");
+    }
+  }, [handleUndo, moveTargetId, moveTargets, placement]);
+
+  useEffect(() => {
+    if (!hasExplanation || currentTopicId || placementStarted.current) return;
+    placementStarted.current = true;
+    const pendingToast = toast.loading("Finding a home for this thread…", {
+      description: "Uses your saved model; provider charges may apply.",
+    });
+
+    void autoPlaceThread(threadId)
+      .then((result) => {
+        if (!result.ok) {
+          toast.info(result.error, { id: pendingToast });
+          return;
+        }
+        if (result.status === "undone") {
+          toast.dismiss(pendingToast);
+          return;
+        }
+        if (result.status === "already_placed") {
+          toast.dismiss(pendingToast);
+          if (result.topicId) {
+            setPlacementTopic({
+              id: result.topicId,
+              title: result.topicTitle ?? null,
+            });
+          }
+          return;
+        }
+
+        const placed: PlacementState = {
+          eventId: result.eventId,
+        };
+        setPlacement(placed);
+        setPlacementTopic({ id: result.topicId, title: result.topicTitle });
+        toast.success(
+          result.action === "created_topic"
+            ? `Added ${result.topicTitle} to your graph.`
+            : `Thread added to ${result.topicTitle}.`,
+          {
+            id: pendingToast,
+            duration: 12_000,
+            description:
+              "The placement used your saved model; provider charges may apply.",
+            action: {
+              label: "Undo",
+              onClick: () => void handleUndo(placed),
+            },
+            cancel: {
+              label: "Move",
+              onClick: () => {
+                setMoveTargetId("");
+                setMoveDialogOpen(true);
+              },
+            },
+          },
+        );
+      })
+      .catch(() => {
+        toast.info("Thread saved under YOU. It can be placed later.", {
+          id: pendingToast,
+        });
+      });
+  }, [currentTopicId, handleUndo, hasExplanation, threadId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -76,6 +211,11 @@ export function ChatThread({
         aria-live="polite"
         aria-label="Conversation"
       >
+        {currentTopicTitle && (
+          <p className="text-muted-foreground text-center text-xs">
+            Learning topic: {currentTopicTitle}
+          </p>
+        )}
         {messages.length === 0 && (
           <div className="mx-auto mt-12 max-w-lg rounded-xl border border-dashed p-6 text-center">
             <p className="font-medium">Start with what you know.</p>
@@ -171,7 +311,7 @@ export function ChatThread({
           <p className="text-muted-foreground text-xs">
             {hasExplanation
               ? "Crystal will guide your reasoning, not give you the answer."
-              : "Your explanation is required before tutoring begins."}
+              : "Your explanation is required first. Chat and automatic placement use your BYOK model; provider charges may apply."}
           </p>
           {busy ? (
             <Button type="button" variant="outline" onClick={stop}>
@@ -187,6 +327,57 @@ export function ChatThread({
           )}
         </div>
       </form>
+
+      {moveDialogOpen && placement && (
+        <div className="bg-foreground/30 fixed inset-0 z-50 flex items-center justify-center p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="move-thread-title"
+            className="bg-background w-full max-w-sm rounded-xl border p-5 shadow-xl"
+          >
+            <h2 id="move-thread-title" className="text-lg font-semibold">
+              Move this thread
+            </h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Choose another topic, or return it to YOU.
+            </p>
+            <label
+              htmlFor="move-thread-target"
+              className="mt-4 block text-sm font-medium"
+            >
+              Destination
+            </label>
+            <select
+              id="move-thread-target"
+              className="border-input bg-background focus-visible:ring-ring mt-2 h-9 w-full rounded-lg border px-3 text-sm outline-none focus-visible:ring-2"
+              value={moveTargetId}
+              onChange={(event) => setMoveTargetId(event.target.value)}
+            >
+              <option value="">YOU (unplaced)</option>
+              {moveTargets
+                .filter((target) => target.id !== currentTopicId)
+                .map((target) => (
+                  <option key={target.id} value={target.id}>
+                    {target.title}
+                  </option>
+                ))}
+            </select>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMoveDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void handleMove()}>
+                Move thread
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }
