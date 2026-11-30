@@ -24,3 +24,17 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - run: supabase start -x studio,imgproxy,edge-runtime,vector,logflare,realtime,storage-api,mailpit
+      - run: supabase test db
+      - name: Generated types are up to date
+        run: |
+          supabase gen types --lang typescript > /tmp/database.types.ts
+          diff /tmp/database.types.ts src/lib/supabase/database.types.ts
