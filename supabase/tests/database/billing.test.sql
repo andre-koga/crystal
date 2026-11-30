@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(19);
 
 insert into auth.users (id, email, aud, role) values
   ('aaaaaaaa-0000-0000-0000-000000000011', 'billing@example.com', 'authenticated', 'authenticated'),
@@ -88,6 +88,25 @@ select is(
   (select status from public.subscriptions where stripe_subscription_id = 'sub_billing_test'),
   'past_due',
   'a different customer cannot alter the existing subscription state'
+);
+
+select is(
+  public.sync_stripe_subscription(
+    'evt_billing_optional', 'customer.subscription.updated', 275,
+    'cus_billing_test', 'sub_billing_optional', 'active', '', '', false
+  ),
+  true,
+  'empty sentinels are accepted for optional Stripe values'
+);
+select is(
+  (select price_id from public.subscriptions where stripe_subscription_id = 'sub_billing_optional'),
+  null,
+  'an empty price sentinel is stored as SQL NULL'
+);
+select is(
+  (select current_period_end from public.subscriptions where stripe_subscription_id = 'sub_billing_optional'),
+  null,
+  'an empty period sentinel is stored as SQL NULL'
 );
 
 select is(

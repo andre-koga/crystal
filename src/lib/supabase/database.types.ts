@@ -123,7 +123,7 @@ isOneToOne: false
                     "event_created"?: number,"event_id"?: string,"event_type"?: string,"received_at"?: string
                   }
                   Relationships: [
-
+                    
                   ]
                 },"subscriptions": {
                   Row: {
@@ -220,7 +220,7 @@ isOneToOne: false
 { Args: { "p_event_id": string,"p_topic_id": Json,"p_user_id": string }; Returns: string
                            },
 "sync_stripe_subscription":
-{ Args: { "p_cancel_at_period_end": boolean,"p_current_period_end": string | null,"p_customer_id": string,"p_event_created": number,"p_event_id": string,"p_event_type": string,"p_price_id": string | null,"p_status": string,"p_subscription_id": string }; Returns: boolean
+{ Args: { "p_cancel_at_period_end": boolean,"p_current_period_end": string,"p_customer_id": string,"p_event_created": number,"p_event_id": string,"p_event_type": string,"p_price_id": string,"p_status": string,"p_subscription_id": string }; Returns: boolean
                            },
 "undo_thread_placement":
 { Args: { "p_event_id": string,"p_user_id": string }; Returns: string

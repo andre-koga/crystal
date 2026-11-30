@@ -105,8 +105,8 @@ export async function POST(request: NextRequest) {
         p_customer_id: customerId,
         p_subscription_id: subscription.id,
         p_status: subscription.status,
-        p_price_id: subscriptionPriceId(subscription),
-        p_current_period_end: subscriptionPeriodEnd(subscription),
+        p_price_id: subscriptionPriceId(subscription) ?? "",
+        p_current_period_end: subscriptionPeriodEnd(subscription) ?? "",
         p_cancel_at_period_end: subscription.cancel_at_period_end,
       },
     );

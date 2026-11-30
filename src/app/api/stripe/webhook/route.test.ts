@@ -224,4 +224,21 @@ describe("Stripe webhook API", () => {
       }),
     );
   });
+
+  it("passes empty sentinels when subscription items have no configured price or period", async () => {
+    mocks.stripe.webhooks.constructEvent.mockReturnValue(
+      makeEvent("customer.subscription.updated", { items: { data: [] } }),
+    );
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "sync_stripe_subscription",
+      expect.objectContaining({
+        p_price_id: "",
+        p_current_period_end: "",
+      }),
+    );
+  });
 });
