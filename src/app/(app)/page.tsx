@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/app/auth/actions";
 import { requireUser } from "@/lib/auth/dal";
+import { createUnplacedThread } from "./actions";
 
 async function UserBar() {
   const user = await requireUser();
@@ -23,6 +24,11 @@ export default function Home() {
       <p className="text-muted-foreground max-w-md">
         Learn by explaining. The AI asks the questions.
       </p>
+      <form action={createUnplacedThread} className="mt-3">
+        <Button type="submit" size="lg">
+          Start a tutoring thread
+        </Button>
+      </form>
       <div className="mt-4 flex items-center gap-4">
         <Link
           href="/settings/api-keys"
