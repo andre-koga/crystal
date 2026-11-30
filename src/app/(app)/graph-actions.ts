@@ -77,6 +77,36 @@ export async function renameTopic(input: {
   return { ok: true };
 }
 
+export async function updateTopicSummary(input: {
+  topicId: string;
+  summary: string;
+}): Promise<GraphActionResult> {
+  const parsedId = topicIdSchema.safeParse(input?.topicId);
+  const parsedSummary = z.string().trim().max(2000).safeParse(input?.summary);
+  if (!parsedId.success || !parsedSummary.success) {
+    return {
+      ok: false,
+      error: "Topic notes must be 2,000 characters or fewer.",
+    };
+  }
+
+  const user = await requireUser();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("topics")
+    .update({ summary: parsedSummary.data })
+    .eq("id", parsedId.data)
+    .eq("user_id", user.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error || !data) {
+    return { ok: false, error: "Could not save this topic summary." };
+  }
+  revalidatePath("/");
+  return { ok: true };
+}
+
 export async function saveTopicPosition(input: {
   topicId: string;
   x: number;
