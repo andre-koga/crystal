@@ -10,7 +10,11 @@ vi.mock("@/lib/supabase/admin", () => ({
 const userId = "aaaaaaaa-0000-4000-8000-000000000001";
 
 function makeAdmin(options?: {
-  subscription?: { status: string; current_period_end: string | null } | null;
+  subscription?: {
+    status: string;
+    price_id: string | null;
+    current_period_end: string | null;
+  } | null;
   usage?: number;
   usageError?: boolean;
 }) {
@@ -129,9 +133,11 @@ describe("entitlements", () => {
 
   it("allows active subscribers without applying free limits", async () => {
     vi.stubEnv("PAYWALL_ENABLED", "true");
+    vi.stubEnv("STRIPE_PRO_PRICE_ID", "price_crystal_test");
     const admin = makeAdmin({
       subscription: {
         status: "active",
+        price_id: "price_crystal_test",
         current_period_end: "2999-01-01T00:00:00.000Z",
       },
     });
@@ -146,13 +152,47 @@ describe("entitlements", () => {
 
   it("treats expired subscriptions as free", async () => {
     vi.stubEnv("PAYWALL_ENABLED", "true");
+    vi.stubEnv("STRIPE_PRO_PRICE_ID", "price_crystal_test");
     const admin = makeAdmin({
       subscription: {
         status: "active",
+        price_id: "price_crystal_test",
         current_period_end: "2000-01-01T00:00:00.000Z",
       },
     });
     mocks.createAdminClient.mockReturnValue(admin.client);
+
+    expect((await getEntitlements(userId)).plan).toBe("free");
+  });
+
+  it("does not grant Pro for an unconfigured or different Stripe price", async () => {
+    vi.stubEnv("PAYWALL_ENABLED", "true");
+    const admin = makeAdmin({
+      subscription: {
+        status: "active",
+        price_id: "price_not_crystal",
+        current_period_end: "2999-01-01T00:00:00.000Z",
+      },
+    });
+    mocks.createAdminClient.mockReturnValue(admin.client);
+
+    expect((await getEntitlements(userId)).plan).toBe("free");
+    vi.stubEnv("STRIPE_PRO_PRICE_ID", "price_not_crystal");
+    expect((await getEntitlements(userId)).plan).toBe("pro");
+  });
+
+  it("fails closed when an active subscription has no period end", async () => {
+    vi.stubEnv("PAYWALL_ENABLED", "true");
+    vi.stubEnv("STRIPE_PRO_PRICE_ID", "price_crystal_test");
+    mocks.createAdminClient.mockReturnValue(
+      makeAdmin({
+        subscription: {
+          status: "active",
+          price_id: "price_crystal_test",
+          current_period_end: null,
+        },
+      }).client,
+    );
 
     expect((await getEntitlements(userId)).plan).toBe("free");
   });

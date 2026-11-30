@@ -111,16 +111,30 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"subscriptions": {
+                },"stripe_webhook_events": {
                   Row: {
-                    "cancel_at_period_end": boolean,"current_period_end": string | null,"price_id": string | null,"status": string,"stripe_subscription_id": string,"updated_at": string,"user_id": string
+                    "event_created": number,"event_id": string,"event_type": string,"received_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_at_period_end"?: boolean,"current_period_end"?: string | null,"price_id"?: string | null,"status": string,"stripe_subscription_id": string,"updated_at"?: string,"user_id": string
+                    "event_created": number,"event_id": string,"event_type": string,"received_at"?: string
                   }
                   Update: {
-                    "cancel_at_period_end"?: boolean,"current_period_end"?: string | null,"price_id"?: string | null,"status"?: string,"stripe_subscription_id"?: string,"updated_at"?: string,"user_id"?: string
+                    "event_created"?: number,"event_id"?: string,"event_type"?: string,"received_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"subscriptions": {
+                  Row: {
+                    "cancel_at_period_end": boolean,"current_period_end": string | null,"last_event_created": number,"price_id": string | null,"status": string,"stripe_subscription_id": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_at_period_end"?: boolean,"current_period_end"?: string | null,"last_event_created"?: number,"price_id"?: string | null,"status": string,"stripe_subscription_id": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "cancel_at_period_end"?: boolean,"current_period_end"?: string | null,"last_event_created"?: number,"price_id"?: string | null,"status"?: string,"stripe_subscription_id"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -204,6 +218,9 @@ isOneToOne: false
                            },
 "move_thread_placement":
 { Args: { "p_event_id": string,"p_topic_id": Json,"p_user_id": string }; Returns: string
+                           },
+"sync_stripe_subscription":
+{ Args: { "p_cancel_at_period_end": boolean,"p_current_period_end": string,"p_customer_id": string,"p_event_created": number,"p_event_id": string,"p_event_type": string,"p_price_id": string,"p_status": string,"p_subscription_id": string }; Returns: boolean
                            },
 "undo_thread_placement":
 { Args: { "p_event_id": string,"p_user_id": string }; Returns: string

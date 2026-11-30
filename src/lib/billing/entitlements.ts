@@ -65,8 +65,9 @@ export async function getEntitlements(userId: string): Promise<Entitlements> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("subscriptions")
-    .select("status,current_period_end")
+    .select("status,price_id,current_period_end")
     .eq("user_id", userId)
+    .eq("price_id", process.env.STRIPE_PRO_PRICE_ID ?? "")
     .in("status", ["active", "trialing"])
     .order("updated_at", { ascending: false })
     .limit(1)
@@ -79,12 +80,16 @@ export async function getEntitlements(userId: string): Promise<Entitlements> {
     );
   }
 
+  const expectedPriceId = process.env.STRIPE_PRO_PRICE_ID;
   const periodEnd = data?.current_period_end
     ? Date.parse(data.current_period_end)
-    : Number.POSITIVE_INFINITY;
+    : Number.NaN;
   const hasPro =
     !!data &&
+    !!expectedPriceId &&
+    data.price_id === expectedPriceId &&
     (data.status === "active" || data.status === "trialing") &&
+    Number.isFinite(periodEnd) &&
     periodEnd > Date.now();
 
   return {
