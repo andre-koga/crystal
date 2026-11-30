@@ -45,6 +45,12 @@ export default async function UpgradePage({ searchParams }: Props) {
           >
             Manage API keys
           </Link>
+          <Link
+            href="/settings/billing"
+            className="border-border bg-background hover:bg-muted inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors"
+          >
+            Billing settings
+          </Link>
         </div>
       </section>
     </main>
