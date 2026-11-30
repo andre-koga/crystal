@@ -16,7 +16,7 @@ cp .env.example .env.local   # then fill in values
 pnpm dev
 ```
 
-Checks run in CI: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, plus the local Supabase migration/RLS suite and a generated-types diff.
+Checks run in CI: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, plus the local Supabase migration/RLS suite and a generated-types diff. Unit tests mock provider requests; they do not need real API keys or spend tokens.
 
 ## Local Supabase
 
