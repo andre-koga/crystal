@@ -1,9 +1,11 @@
 # Deployment readiness
 
-Crystal has not been connected to a production Supabase project or deployed to
-Vercel. Creating hosted resources, filling Vercel Production variables, and
-enabling live billing all require explicit approval. Do not copy local
-development credentials into Preview or Production.
+Crystal uses a separate Production Supabase project and a Vercel Production
+deployment with Production-only environment values. Production access remains
+protected by Vercel Authentication. The former Preview Supabase project was
+retired to stay within the personal Free-plan project limit; `upwards` was
+preserved. Do not reuse credentials across environments, expose Production
+publicly, or enable live billing without approval.
 
 ## Vercel environment variables
 
@@ -40,8 +42,13 @@ redirect allowlist. When enabling OAuth, register Supabase's own
 `/auth/v1/callback` URL with the provider and store the provider credentials in
 the matching server-only environment variables.
 
-Production Supabase has not been created. The project URL, keys, Auth settings,
-and migration state must be reviewed before any production connection is made.
+The Production Supabase project `crystal-production` is in `us-east-2`; all six
+checked-in migrations are applied. Its Auth Site URL and `/auth/callback`
+allowlist use the protected Production Vercel domain. The project is on the
+Free plan and may pause after a week of inactivity. Email magic links use PKCE
+and must be opened in the same browser that requested them. Keep GitHub and
+Google sign-in unavailable until their Supabase OAuth providers are configured
+with approved credentials.
 
 ## Stripe
 
@@ -70,8 +77,8 @@ before adding it.
 
 ## Launch gate
 
-Before Production deployment, get approval for the hosted Supabase project and
-production environment values, confirm OAuth/domain settings, settle pricing
-and limits, provision test-mode billing credentials and a test price, and run
-the full acceptance walkthrough. Production deployment and live Stripe remain
-explicit approval gates.
+Before removing Vercel Authentication protection or treating the app as
+public/launch-ready, get explicit approval; settle pricing and limits, provision
+test-mode billing credentials and a test price, and run the full acceptance
+walkthrough. Public Production release and live Stripe remain explicit approval
+gates.
