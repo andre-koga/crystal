@@ -4,6 +4,7 @@ import {
   getStripeClient,
   StripeConfigurationError,
 } from "@/lib/billing/stripe-client";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const subscriptionEventTypes = new Set([
@@ -112,11 +113,13 @@ export async function POST(request: NextRequest) {
     );
 
     if (error) {
+      reportServerError("billing.webhook_sync_failed");
       return json({ error: "Could not save the subscription update." }, 503);
     }
     return json({ received: true });
   } catch {
     // Do not expose database, Stripe, or customer details to the webhook caller.
+    reportServerError("billing.webhook_sync_failed");
     return json({ error: "Could not save the subscription update." }, 503);
   }
 }

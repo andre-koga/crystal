@@ -42,6 +42,7 @@ const threadId = "bbbbbbbb-0000-4000-8000-000000000020";
 
 function makeClient(options?: {
   hasDefaultKey?: boolean;
+  keyError?: boolean;
   ownsTopic?: boolean;
 }) {
   const keyQuery = {
@@ -49,7 +50,7 @@ function makeClient(options?: {
     eq: vi.fn(() => keyQuery),
     maybeSingle: vi.fn(async () => ({
       data: options?.hasDefaultKey === false ? null : { id: "key-1" },
-      error: null,
+      error: options?.keyError ? new Error("private database details") : null,
     })),
   };
   const topicQuery = {
@@ -134,6 +135,19 @@ describe("thread creation from graph", () => {
     await expectRedirect(
       createUnplacedThread(),
       "/settings/api-keys?missing=1",
+    );
+
+    expect(db.threadQuery.insert).not.toHaveBeenCalled();
+  });
+
+  it("shows a recovery message when checking the default key fails", async () => {
+    const db = makeClient({ keyError: true });
+    mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
+
+    await expectRedirect(
+      createUnplacedThread(),
+      "/settings/api-keys?error=key-lookup",
     );
 
     expect(db.threadQuery.insert).not.toHaveBeenCalled();

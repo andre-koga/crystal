@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,8 +47,12 @@ async function readResponse(response: Response) {
 
 export function ProviderKeysManager({
   initialKeys,
+  showMissingKeyNotice,
+  showKeyLookupError,
 }: {
   initialKeys: ProviderKeySummary[];
+  showMissingKeyNotice: boolean;
+  showKeyLookupError: boolean;
 }) {
   const [keys, setKeys] = useState(initialKeys);
   const [modelDrafts, setModelDrafts] = useState<Record<string, string>>(
@@ -186,6 +191,31 @@ export function ProviderKeysManager({
 
   return (
     <div className="grid w-full max-w-3xl gap-6">
+      {showMissingKeyNotice && (
+        <p
+          className="border-primary/30 bg-primary/5 rounded-lg border p-4 text-sm"
+          role="status"
+        >
+          Add and verify a default provider key to start your first tutoring
+          thread. When you&apos;re ready, return to your graph and choose New
+          thread. Model charges go directly to your provider.
+          <Link
+            href="/"
+            className="text-primary ml-1 font-medium underline underline-offset-4"
+          >
+            Back to your graph
+          </Link>
+        </p>
+      )}
+      {showKeyLookupError && (
+        <p
+          className="text-destructive border-destructive/30 rounded-lg border p-4 text-sm"
+          role="alert"
+        >
+          Crystal couldn&apos;t check your default provider key. Refresh and try
+          again before starting a thread.
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Add a provider key</CardTitle>

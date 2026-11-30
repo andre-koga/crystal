@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/dal";
 import { getEntitlements } from "@/lib/billing/entitlements";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import {
   getStripeClient,
   StripeConfigurationError,
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
       return json({ error: "You already have an active plan." }, 409);
     }
   } catch {
+    reportServerError("billing.checkout_failed");
     return json(
       { error: "Could not verify your plan. Try again shortly." },
       503,
@@ -57,6 +59,7 @@ export async function POST(request: NextRequest) {
   try {
     stripe = getStripeClient();
   } catch (error) {
+    reportServerError("billing.checkout_failed");
     if (error instanceof StripeConfigurationError) {
       return json({ error: "Test-mode billing is not configured." }, 503);
     }
@@ -80,6 +83,7 @@ export async function POST(request: NextRequest) {
       .limit(1)
       .maybeSingle();
   if (subscriptionLookupError) {
+    reportServerError("billing.checkout_failed");
     return json({ error: "Could not verify your current subscription." }, 503);
   }
   if (existingSubscription) {
@@ -95,6 +99,7 @@ export async function POST(request: NextRequest) {
     .eq("user_id", user.id)
     .maybeSingle();
   if (customerLookupError) {
+    reportServerError("billing.checkout_failed");
     return json({ error: "Could not start checkout." }, 503);
   }
 
@@ -121,6 +126,7 @@ export async function POST(request: NextRequest) {
           { onConflict: "user_id" },
         );
       if (storeCustomerError) {
+        reportServerError("billing.checkout_failed");
         return json({ error: "Could not start checkout." }, 503);
       }
     }
@@ -150,6 +156,7 @@ export async function POST(request: NextRequest) {
     return json({ url: session.url });
   } catch {
     // Never forward Stripe request details, which can contain customer metadata.
+    reportServerError("billing.checkout_failed");
     return json({ error: "Could not start checkout. Try again shortly." }, 503);
   }
 }

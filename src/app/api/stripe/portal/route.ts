@@ -4,6 +4,7 @@ import {
   getStripeClient,
   StripeConfigurationError,
 } from "@/lib/billing/stripe-client";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 function json(body: unknown, status = 200) {
@@ -38,7 +39,10 @@ export async function POST(request: NextRequest) {
     .select("stripe_customer_id")
     .eq("user_id", user.id)
     .maybeSingle();
-  if (error) return json({ error: "Could not load billing settings." }, 503);
+  if (error) {
+    reportServerError("billing.portal_failed");
+    return json({ error: "Could not load billing settings." }, 503);
+  }
   if (!customer) return json({ error: "No billing account was found." }, 404);
 
   try {
@@ -52,6 +56,7 @@ export async function POST(request: NextRequest) {
     });
     return json({ url: session.url });
   } catch (error) {
+    reportServerError("billing.portal_failed");
     if (error instanceof StripeConfigurationError) {
       return json({ error: "Stripe billing is not configured." }, 503);
     }

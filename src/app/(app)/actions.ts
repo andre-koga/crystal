@@ -30,7 +30,8 @@ async function createThread(topicId: string | null) {
     .eq("is_default", true)
     .maybeSingle();
 
-  if (keyError || !defaultKey) redirect("/settings/api-keys?missing=1");
+  if (keyError) redirect("/settings/api-keys?error=key-lookup");
+  if (!defaultKey) redirect("/settings/api-keys?missing=1");
 
   let validatedTopicId: string | null = null;
   if (topicId) {

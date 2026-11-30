@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/dal";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { encryptProviderKey } from "@/lib/security/provider-key-encryption";
 import {
   providerSchema,
@@ -42,6 +43,7 @@ async function readJson(request: NextRequest) {
 
 function internalError() {
   // Do not return database errors, keys, ciphertext, or environment details.
+  reportServerError("provider_key.persistence_failed");
   return json({ error: "Could not save the API key. Please try again." }, 500);
 }
 
@@ -68,7 +70,10 @@ export async function GET() {
     .eq("user_id", user.id)
     .order("created_at", { ascending: true });
 
-  if (error) return json({ error: "Could not load API keys." }, 500);
+  if (error) {
+    reportServerError("provider_key.load_failed");
+    return json({ error: "Could not load API keys." }, 500);
+  }
   return json({ keys: data ?? [] });
 }
 
@@ -93,6 +98,7 @@ export async function POST(request: NextRequest) {
   try {
     encrypted = encryptProviderKey(apiKey, { userId: user.id, provider });
   } catch {
+    reportServerError("provider_key.encryption_failed");
     return json(
       {
         error: "Secure key storage is not configured. Please try again later.",
@@ -108,6 +114,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof ProviderKeyVerificationError) {
       return json({ error: error.message }, error.status);
     }
+    reportServerError("provider_key.verification_failed");
     return json(
       { error: "Could not verify the API key. Please try again." },
       503,

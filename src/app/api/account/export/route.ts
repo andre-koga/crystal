@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/dal";
+import { reportServerError } from "@/lib/observability/safe-server-log";
 import { createClient } from "@/lib/supabase/server";
 
 function json(body: unknown, status = 200) {
@@ -63,6 +64,7 @@ export async function GET() {
       messages.error ||
       placements.error
     ) {
+      reportServerError("account.export_failed");
       return json({ error: "Could not prepare your data export." }, 503);
     }
 
@@ -89,6 +91,7 @@ export async function GET() {
       },
     });
   } catch {
+    reportServerError("account.export_failed");
     return json({ error: "Could not prepare your data export." }, 503);
   }
 }
