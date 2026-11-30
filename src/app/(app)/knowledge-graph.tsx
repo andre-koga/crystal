@@ -1,0 +1,534 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  Handle,
+  MiniMap,
+  Position,
+  ReactFlow,
+  useEdgesState,
+  useNodesState,
+  type Connection,
+  type NodeProps,
+  type NodeTypes,
+  type OnNodeDrag,
+  type OnConnect,
+} from "@xyflow/react";
+import { buildGraph, ROOT_ID } from "@/lib/graph/layout";
+import type {
+  GraphEdge,
+  GraphNode,
+  GraphRelation,
+  GraphTopic,
+  RootGraphNode,
+  TopicGraphNode,
+} from "@/lib/graph/types";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { signOut } from "@/app/auth/actions";
+import { createUnplacedThread } from "./actions";
+import {
+  createTopic,
+  deleteTopic,
+  linkTopics,
+  renameTopic,
+  saveTopicPosition,
+  unlinkTopics,
+} from "./graph-actions";
+
+function RootNodeView({ data, selected }: NodeProps<RootGraphNode>) {
+  return (
+    <div
+      className={`bg-primary text-primary-foreground relative flex h-[72px] w-[126px] items-center justify-center rounded-full border-2 shadow-lg transition ${selected ? "border-primary/40 ring-primary/20 ring-4" : "border-background"}`}
+    >
+      <span className="text-sm font-semibold tracking-[0.22em]">
+        {data.label}
+      </span>
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!border-background !bg-primary !size-2 !border-2"
+      />
+    </div>
+  );
+}
+
+function TopicNodeView({ data, selected }: NodeProps<TopicGraphNode>) {
+  return (
+    <div
+      className={`bg-card relative w-[228px] rounded-xl border px-4 py-3 shadow-sm transition ${selected ? "border-primary ring-primary/20 shadow-md ring-2" : "border-border hover:border-primary/50"}`}
+    >
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!border-background !bg-primary !size-2 !border-2"
+      />
+      <p className="line-clamp-2 text-sm leading-5 font-medium">{data.title}</p>
+      <p className="text-muted-foreground mt-1 line-clamp-2 min-h-4 text-xs leading-4">
+        {data.summary ||
+          (data.createdBy === "ai" ? "AI-placed topic" : "Topic")}
+      </p>
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!border-background !bg-primary !size-2 !border-2"
+      />
+    </div>
+  );
+}
+
+const nodeTypes: NodeTypes = {
+  root: RootNodeView,
+  topic: TopicNodeView,
+};
+
+export function KnowledgeGraph({
+  topics,
+  relations,
+  userEmail,
+}: {
+  topics: GraphTopic[];
+  relations: GraphRelation[];
+  userEmail: string;
+}) {
+  const initialGraph = useMemo(
+    () => buildGraph(topics, relations),
+    [topics, relations],
+  );
+  const [nodes, , onNodesChange] = useNodesState<GraphNode>(initialGraph.nodes);
+  const [edges, , onEdgesChange] = useEdgesState<GraphEdge>(initialGraph.edges);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [selectedRelationId, setSelectedRelationId] = useState<string | null>(
+    null,
+  );
+  const [linkMode, setLinkMode] = useState(false);
+
+  const selectedTopic =
+    topics.find((topic) => topic.id === selectedTopicId) ?? null;
+  const selectedRelation =
+    relations.find((relation) => relation.id === selectedRelationId) ?? null;
+
+  const onNodeClick = useCallback(
+    (_event: React.MouseEvent, node: GraphNode) => {
+      setSelectedTopicId(node.id === ROOT_ID ? null : node.id);
+      setSelectedRelationId(null);
+    },
+    [],
+  );
+
+  const onEdgeClick = useCallback(
+    (_event: React.MouseEvent, edge: GraphEdge) => {
+      if (!edge.id.startsWith("related:")) return;
+      setSelectedTopicId(null);
+      setSelectedRelationId(edge.id.slice("related:".length));
+    },
+    [],
+  );
+
+  const onPaneClick = useCallback(() => {
+    setSelectedTopicId(null);
+    setSelectedRelationId(null);
+  }, []);
+
+  const onConnect: OnConnect = useCallback(
+    (connection: Connection) => {
+      if (!linkMode || !connection.source || !connection.target) return;
+      if (connection.source === ROOT_ID || connection.target === ROOT_ID) {
+        toast.error(
+          "The YOU root is already connected to your top-level topics.",
+        );
+        return;
+      }
+      if (connection.source === connection.target) {
+        toast.error("Connect two different topics.");
+        return;
+      }
+      void linkTopics({
+        sourceId: connection.source,
+        targetId: connection.target,
+      }).then((result) => {
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+        setLinkMode(false);
+        toast.success("Topics connected.");
+      });
+    },
+    [linkMode],
+  );
+
+  const onNodeDragStop = useCallback<OnNodeDrag<GraphNode>>((_event, node) => {
+    if (node.id === ROOT_ID) return;
+    void saveTopicPosition({
+      topicId: node.id,
+      x: node.position.x,
+      y: node.position.y,
+    }).then((result) => {
+      if (!result.ok) toast.error(result.error);
+    });
+  }, []);
+
+  return (
+    <main className="bg-background flex min-h-dvh flex-col lg:h-dvh lg:min-h-0 lg:overflow-hidden">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight">Crystal</h1>
+          <p className="text-muted-foreground truncate text-xs">
+            Your learning graph{userEmail ? ` · ${userEmail}` : ""}
+          </p>
+        </div>
+        <nav
+          className="flex flex-wrap items-center gap-2"
+          aria-label="Main navigation"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={linkMode ? "secondary" : "outline"}
+            onClick={() => setLinkMode((active) => !active)}
+            aria-pressed={linkMode}
+          >
+            {linkMode ? "Cancel linking" : "Link topics"}
+          </Button>
+          <Link
+            href="/settings/api-keys"
+            className="border-border hover:bg-muted inline-flex h-7 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          >
+            API keys
+          </Link>
+          <form action={createUnplacedThread}>
+            <Button type="submit" size="sm">
+              New thread
+            </Button>
+          </form>
+          <form action={signOut}>
+            <Button type="submit" variant="ghost" size="sm">
+              Sign out
+            </Button>
+          </form>
+        </nav>
+      </header>
+
+      {linkMode && (
+        <p className="bg-secondary/50 border-b px-4 py-2 text-center text-xs sm:px-6">
+          Drag from one topic&apos;s right handle to another topic&apos;s left
+          handle to connect them.
+        </p>
+      )}
+
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <section
+          className="relative min-h-[58vh] flex-1 lg:min-h-0"
+          aria-label="Interactive learning graph"
+        >
+          <ReactFlow<GraphNode, GraphEdge>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodeClick={onNodeClick}
+            onEdgeClick={onEdgeClick}
+            onPaneClick={onPaneClick}
+            onNodeDragStop={onNodeDragStop}
+            onConnect={onConnect}
+            nodesConnectable={linkMode}
+            nodesDraggable
+            edgesFocusable={false}
+            edgesReconnectable={false}
+            fitView
+            fitViewOptions={{ padding: 0.25, maxZoom: 1.25 }}
+            minZoom={0.15}
+            maxZoom={2}
+            defaultEdgeOptions={{ type: "smoothstep" }}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} />
+            <Controls position="bottom-left" />
+            <MiniMap
+              position="bottom-right"
+              pannable
+              zoomable
+              nodeColor={(node) =>
+                node.id === ROOT_ID ? "#7465d7" : "#a8a2d8"
+              }
+            />
+          </ReactFlow>
+          {topics.length === 0 && (
+            <div className="bg-background/90 pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full border px-4 py-2 text-center text-xs shadow-sm">
+              Your map starts with you. Add a topic in the panel to begin.
+            </div>
+          )}
+        </section>
+
+        <aside className="bg-background w-full shrink-0 border-t lg:w-[330px] lg:border-t-0 lg:border-l">
+          <TopicInspector
+            key={`${selectedTopic?.id ?? "root"}:${selectedRelation?.id ?? ""}`}
+            topic={selectedTopic}
+            selectedRelation={selectedRelation}
+            topics={topics}
+            relations={relations}
+            onClearRelation={() => setSelectedRelationId(null)}
+          />
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function TopicInspector({
+  topic,
+  selectedRelation,
+  topics,
+  relations,
+  onClearRelation,
+}: {
+  topic: GraphTopic | null;
+  selectedRelation: GraphRelation | null;
+  topics: GraphTopic[];
+  relations: GraphRelation[];
+  onClearRelation: () => void;
+}) {
+  const [title, setTitle] = useState(topic?.title ?? "");
+  const [newTitle, setNewTitle] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [pending, setPending] = useState(false);
+
+  const sourceTopic = selectedRelation
+    ? topics.find((item) => item.id === selectedRelation.source_topic_id)
+    : null;
+  const targetTopic = selectedRelation
+    ? topics.find((item) => item.id === selectedRelation.target_topic_id)
+    : null;
+
+  const linkableTopics = topic
+    ? topics.filter((candidate) => {
+        if (candidate.id === topic.id) return false;
+        return !relations.some(
+          (relation) =>
+            (relation.source_topic_id === topic.id &&
+              relation.target_topic_id === candidate.id) ||
+            (relation.target_topic_id === topic.id &&
+              relation.source_topic_id === candidate.id),
+        );
+      })
+    : [];
+
+  async function create(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newTitle.trim().length === 0) return;
+    setPending(true);
+    try {
+      const result = await createTopic({
+        title: newTitle,
+        parentId: topic?.id ?? null,
+      });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setNewTitle("");
+      toast.success(topic ? "Subtopic created." : "Topic created.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function rename(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!topic) return;
+    setPending(true);
+    try {
+      const result = await renameTopic({ topicId: topic.id, title });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Topic renamed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function removeTopic() {
+    if (!topic) return;
+    const confirmed = window.confirm(
+      `Delete “${topic.title}” and its subtopics? Saved threads will be kept and become unplaced.`,
+    );
+    if (!confirmed) return;
+    setPending(true);
+    try {
+      const result = await deleteTopic(topic.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Topic and subtopics deleted. Threads were kept.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function addLink(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!topic || !targetId) return;
+    setPending(true);
+    try {
+      const result = await linkTopics({ sourceId: topic.id, targetId });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setTargetId("");
+      toast.success("Related topics linked.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function removeLink() {
+    if (!selectedRelation) return;
+    setPending(true);
+    try {
+      const result = await unlinkTopics(selectedRelation.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      onClearRelation();
+      toast.success("Topic link removed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-5 p-4 sm:p-5">
+      {selectedRelation ? (
+        <>
+          <div>
+            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+              Related topics
+            </p>
+            <h2 className="mt-1 text-lg font-semibold">Connection</h2>
+            <p className="text-muted-foreground mt-2 text-sm">
+              {sourceTopic?.title ?? "Topic"} ↔ {targetTopic?.title ?? "Topic"}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={removeLink}
+            disabled={pending}
+          >
+            Remove connection
+          </Button>
+        </>
+      ) : (
+        <>
+          <div>
+            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+              {topic ? "Topic" : "Your root node"}
+            </p>
+            <h2 className="mt-1 text-lg font-semibold">
+              {topic?.title ?? "YOU"}
+            </h2>
+            <p className="text-muted-foreground mt-2 text-sm">
+              {topic
+                ? "Build a branch by adding subtopics, or connect it to another idea."
+                : "Every new idea starts here. Create a topic to begin your map."}
+            </p>
+          </div>
+
+          {topic && (
+            <form onSubmit={rename} className="grid gap-2">
+              <Label htmlFor="rename-topic">Rename topic</Label>
+              <Input
+                id="rename-topic"
+                value={title}
+                maxLength={120}
+                onChange={(event) => setTitle(event.target.value)}
+                disabled={pending}
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={pending || !title.trim()}
+              >
+                Save name
+              </Button>
+            </form>
+          )}
+
+          <form onSubmit={create} className="grid gap-2">
+            <Label htmlFor="new-topic">
+              {topic ? "Add a subtopic" : "Add a topic"}
+            </Label>
+            <Input
+              id="new-topic"
+              value={newTitle}
+              maxLength={120}
+              onChange={(event) => setNewTitle(event.target.value)}
+              placeholder={topic ? "e.g. Photosynthesis" : "e.g. Biology"}
+              disabled={pending}
+            />
+            <Button type="submit" disabled={pending || !newTitle.trim()}>
+              {topic ? "Create subtopic" : "Create topic"}
+            </Button>
+          </form>
+
+          {topic && (
+            <>
+              <form onSubmit={addLink} className="grid gap-2">
+                <Label htmlFor="related-topic">Link a related topic</Label>
+                <select
+                  id="related-topic"
+                  className="border-input bg-background focus-visible:ring-ring h-9 rounded-lg border px-3 text-sm outline-none focus-visible:ring-2"
+                  value={targetId}
+                  onChange={(event) => setTargetId(event.target.value)}
+                  disabled={pending || linkableTopics.length === 0}
+                >
+                  <option value="">
+                    {linkableTopics.length === 0
+                      ? "No other topics available"
+                      : "Choose a topic"}
+                  </option>
+                  {linkableTopics.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {candidate.title}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={pending || !targetId}
+                >
+                  Create link
+                </Button>
+              </form>
+
+              <div className="border-t pt-4">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="w-full"
+                  onClick={removeTopic}
+                  disabled={pending}
+                >
+                  Delete topic
+                </Button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

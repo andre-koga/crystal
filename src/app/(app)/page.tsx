@@ -1,45 +1,67 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { Button } from "@/components/ui/button";
-import { signOut } from "@/app/auth/actions";
 import { requireUser } from "@/lib/auth/dal";
-import { createUnplacedThread } from "./actions";
+import { createClient } from "@/lib/supabase/server";
+import { KnowledgeGraph } from "./knowledge-graph";
+import type { GraphRelation, GraphTopic } from "@/lib/graph/types";
 
-async function UserBar() {
+async function GraphHome() {
   const user = await requireUser();
+  const supabase = await createClient();
+  const [topicResult, edgeResult] = await Promise.all([
+    supabase
+      .from("topics")
+      .select(
+        "id,user_id,parent_id,title,summary,pos_x,pos_y,created_by,created_at,updated_at",
+      )
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("topic_edges")
+      .select("id,user_id,source_topic_id,target_topic_id,label,created_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  if (topicResult.error || edgeResult.error) {
+    return (
+      <main className="flex flex-1 items-center justify-center p-8">
+        <p className="text-destructive text-sm" role="alert">
+          Could not load your learning graph. Refresh the page and try again.
+        </p>
+      </main>
+    );
+  }
+
+  const topics = (topicResult.data ?? []) as GraphTopic[];
+  const relations = (edgeResult.data ?? []) as GraphRelation[];
+  const graphKey = [
+    ...topics.map(
+      (topic) =>
+        `${topic.id}:${topic.updated_at}:${topic.pos_x}:${topic.pos_y}`,
+    ),
+    ...relations.map((relation) => `edge:${relation.id}`),
+  ].join("|");
+
   return (
-    <form action={signOut} className="flex items-center gap-3">
-      <span className="text-muted-foreground text-sm">{user.email}</span>
-      <Button type="submit" variant="outline" size="sm">
-        Sign out
-      </Button>
-    </form>
+    <KnowledgeGraph
+      key={graphKey}
+      topics={topics}
+      relations={relations}
+      userEmail={user.email ?? ""}
+    />
   );
 }
 
 export default function Home() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <h1 className="text-4xl font-semibold tracking-tight">Crystal</h1>
-      <p className="text-muted-foreground max-w-md">
-        Learn by explaining. The AI asks the questions.
-      </p>
-      <form action={createUnplacedThread} className="mt-3">
-        <Button type="submit" size="lg">
-          Start a tutoring thread
-        </Button>
-      </form>
-      <div className="mt-4 flex items-center gap-4">
-        <Link
-          href="/settings/api-keys"
-          className="text-primary text-sm underline-offset-4 hover:underline"
-        >
-          Manage API keys
-        </Link>
-        <Suspense fallback={null}>
-          <UserBar />
-        </Suspense>
-      </div>
-    </main>
+    <Suspense
+      fallback={
+        <main className="flex flex-1 items-center justify-center p-8">
+          <p className="text-muted-foreground text-sm">Loading your graph…</p>
+        </main>
+      }
+    >
+      <GraphHome />
+    </Suspense>
   );
 }
