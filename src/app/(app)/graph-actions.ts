@@ -2,8 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import {
+  assertEntitlement,
+  EntitlementError,
+} from "@/lib/billing/entitlements";
 import { requireUser } from "@/lib/auth/dal";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const topicIdSchema = z.string().uuid();
 const topicTitleSchema = z.string().trim().min(1).max(120);
@@ -25,11 +29,23 @@ export async function createTopic(input: {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
+  try {
+    await assertEntitlement(user.id, "topic.create");
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof EntitlementError
+          ? error.message
+          : "Could not verify your plan. Please try again.",
+    };
+  }
+
+  const admin = createAdminClient();
   const parentId = parsedParent === null ? null : parsedParent.data;
 
   if (parentId) {
-    const { data: parent, error } = await supabase
+    const { data: parent, error } = await admin
       .from("topics")
       .select("id")
       .eq("id", parentId)
@@ -40,7 +56,8 @@ export async function createTopic(input: {
     }
   }
 
-  const { error } = await supabase.from("topics").insert({
+  const { error } = await admin.from("topics").insert({
+    user_id: user.id,
     title: parsedTitle.data,
     parent_id: parentId,
   });
@@ -61,8 +78,8 @@ export async function renameTopic(input: {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("topics")
     .update({ title: parsedTitle.data })
     .eq("id", parsedId.data)
@@ -91,8 +108,8 @@ export async function updateTopicSummary(input: {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("topics")
     .update({ summary: parsedSummary.data })
     .eq("id", parsedId.data)
@@ -124,8 +141,8 @@ export async function saveTopicPosition(input: {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("topics")
     .update({ pos_x: input.x, pos_y: input.y })
     .eq("id", parsedId.data)
@@ -146,8 +163,8 @@ export async function deleteTopic(topicId: string): Promise<GraphActionResult> {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("topics")
     .delete()
     .eq("id", parsedId.data)
@@ -173,8 +190,8 @@ export async function linkTopics(input: {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data: ownedTopics, error: ownershipError } = await supabase
+  const admin = createAdminClient();
+  const { data: ownedTopics, error: ownershipError } = await admin
     .from("topics")
     .select("id")
     .eq("user_id", user.id)
@@ -183,7 +200,8 @@ export async function linkTopics(input: {
     return { ok: false, error: "Both topics must belong to your graph." };
   }
 
-  const { error } = await supabase.from("topic_edges").insert({
+  const { error } = await admin.from("topic_edges").insert({
+    user_id: user.id,
     source_topic_id: source.data,
     target_topic_id: target.data,
   });
@@ -203,8 +221,8 @@ export async function unlinkTopics(edgeId: string): Promise<GraphActionResult> {
   }
 
   const user = await requireUser();
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("topic_edges")
     .delete()
     .eq("id", parsedId.data)

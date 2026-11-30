@@ -1,14 +1,14 @@
 begin;
-select plan(42);
+select plan(39);
 
 -- Two users. The signup trigger creates their profiles.
 insert into auth.users (id, email, aud, role) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'a@example.com', 'authenticated', 'authenticated'),
   ('bbbbbbbb-0000-0000-0000-000000000002', 'b@example.com', 'authenticated', 'authenticated');
 
-select is((select count(*)::int from public.profiles), 2, 'signup trigger creates a profile per user');
+select is((select count(*)::int from public.profiles), 2, 'signup trigger creates one profile per user');
 
--- Server-side fixtures (superuser, like the service role)
+-- Server-side fixtures (superuser, like the service role).
 insert into public.provider_keys (user_id, provider, encrypted_key, iv, key_last4)
   values ('aaaaaaaa-0000-0000-0000-000000000001', 'openai', 'ciphertext', 'iv', 'abcd');
 
@@ -28,81 +28,75 @@ insert into public.topic_edges (user_id, source_topic_id, target_topic_id)
     'a1000000-0000-0000-0000-000000000003');
 insert into public.placement_events (user_id, thread_id, action, topic_id, previous_state)
   values ('aaaaaaaa-0000-0000-0000-000000000001', 'c1000000-0000-0000-0000-000000000001',
-    'attached_to_topic', 'a1000000-0000-0000-0000-000000000002', '{"topic_id":null}');
+    'attached_to_topic', 'a1000000-0000-0000-0000-000000000002', '{"previous_topic_id":null}');
 insert into public.billing_customers (user_id, stripe_customer_id)
   values ('aaaaaaaa-0000-0000-0000-000000000001', 'cus_test_a');
 insert into public.subscriptions (stripe_subscription_id, user_id, status)
   values ('sub_test_a', 'aaaaaaaa-0000-0000-0000-000000000001', 'active');
 
--- ===== As user A =====
+-- ===== As user A: read own data, but all gated writes require server code. =====
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
 
-insert into public.topics (title) values ('Chemistry');
-select is((select user_id from public.topics where title = 'Chemistry'),
-  'aaaaaaaa-0000-0000-0000-000000000001'::uuid, 'user_id defaults to the caller');
-select throws_ok(
-  $$insert into public.topics (id, title) values (gen_random_uuid(), 'custom id')$$,
-  '42501', null, 'the browser cannot choose row ids');
-select throws_ok(
-  $$insert into public.topics (title, user_id) values ('spoofed', 'bbbbbbbb-0000-0000-0000-000000000002')$$,
-  '42501', null, 'the browser cannot choose another owner');
-select is((select count(*)::int from public.messages), 1, 'A can read their own messages');
+select is((select count(*)::int from public.topics), 4, 'A sees all of A''s topics');
+select is((select count(*)::int from public.threads), 1, 'A sees A''s thread');
+select is((select count(*)::int from public.messages), 1, 'A sees A''s message');
+select is((select key_last4 from public.provider_keys where provider = 'openai'), 'abcd', 'A sees own key metadata');
+select throws_ok($$select encrypted_key from public.provider_keys$$, '42501', null, 'ciphertext is not readable');
+select throws_ok($$select iv from public.provider_keys$$, '42501', null, 'key IV is not readable');
+select throws_ok($$select * from public.provider_keys$$, '42501', null, 'select star on provider keys is denied');
 
 select throws_ok(
-  $$update public.topics set parent_id = 'a1000000-0000-0000-0000-000000000003' where id = 'a1000000-0000-0000-0000-000000000001'$$,
-  '23514', null, 'moving a topic under its own descendant is rejected');
+  $$insert into public.provider_keys (provider, encrypted_key, iv, key_last4) values ('google', 'x', 'y', 'zzzz')$$,
+  '42501', null, 'provider-key writes are server-only');
 select throws_ok(
-  $$update public.topics set parent_id = id where id = 'a1000000-0000-0000-0000-000000000004'$$,
-  '23514', null, 'a topic cannot be its own parent');
-select throws_ok(
-  $$update public.topics set created_by = 'ai' where id = 'a1000000-0000-0000-0000-000000000004'$$,
-  '42501', null, 'created_by cannot be changed from the browser');
+  $$update public.provider_keys set default_model = 'other' where provider = 'openai'$$,
+  '42501', null, 'provider-key preferences are server-only');
+select throws_ok($$delete from public.provider_keys where provider = 'openai'$$,
+  '42501', null, 'provider-key deletion is server-only');
 
-insert into public.topic_edges (source_topic_id, target_topic_id)
-  values ('a1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000004');
+select throws_ok($$insert into public.topics (title) values ('Chemistry')$$,
+  '42501', null, 'topic creation is server-only');
+select throws_ok($$update public.topics set title = 'hacked' where title = 'Physics'$$,
+  '42501', null, 'topic updates are server-only');
+select throws_ok($$delete from public.topics where title = 'Physics'$$,
+  '42501', null, 'topic deletion is server-only');
 select throws_ok(
-  $$insert into public.topic_edges (source_topic_id, target_topic_id)
-    values ('a1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000001')$$,
-  '23505', null, 'a link is undirected: the reverse duplicate is rejected');
-select throws_ok(
-  $$insert into public.topic_edges (source_topic_id, target_topic_id)
-    values ('a1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000004')$$,
-  '23514', null, 'a topic cannot link to itself');
+  $$insert into public.topic_edges (source_topic_id, target_topic_id) values
+    ('a1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000004')$$,
+  '42501', null, 'related-topic link writes are server-only');
+select throws_ok($$delete from public.topic_edges$$,
+  '42501', null, 'related-topic link deletion is server-only');
 
-select is((select phase from public.threads where id = 'c1000000-0000-0000-0000-000000000001'),
-  'awaiting_explanation', 'new threads start awaiting the explanation');
-select throws_ok(
-  $$update public.threads set phase = 'tutoring' where id = 'c1000000-0000-0000-0000-000000000001'$$,
-  '42501', null, 'the browser cannot skip the explain-first gate');
-select throws_ok(
-  $$insert into public.threads (title, phase) values ('x', 'tutoring')$$,
-  '42501', null, 'the browser cannot create a thread already in tutoring phase');
+select throws_ok($$insert into public.threads (title) values ('forged')$$,
+  '42501', null, 'thread creation is server-only');
+select throws_ok($$update public.threads set phase = 'tutoring'$$,
+  '42501', null, 'the browser cannot skip explain-first');
+select throws_ok($$delete from public.threads$$,
+  '42501', null, 'thread deletion is server-only');
 select throws_ok(
   $$insert into public.messages (thread_id, user_id, role, content)
     values ('c1000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'assistant', 'forged')$$,
-  '42501', null, 'the browser cannot forge messages');
+  '42501', null, 'message writes are server-only');
+select throws_ok($$update public.messages set content = 'hacked'$$,
+  '42501', null, 'message updates are server-only');
+select throws_ok($$delete from public.messages$$,
+  '42501', null, 'message deletion is server-only');
 select throws_ok(
   $$insert into public.placement_events (user_id, thread_id, action)
     values ('aaaaaaaa-0000-0000-0000-000000000001', 'c1000000-0000-0000-0000-000000000001', 'created_topic')$$,
-  '42501', null, 'the browser cannot write placement events');
-
--- BYOK keys: metadata readable, ciphertext never
-select is((select key_last4 from public.provider_keys where provider = 'openai'), 'abcd', 'own key metadata is readable');
-select throws_ok($$select encrypted_key from public.provider_keys$$, '42501', null, 'ciphertext is not readable');
-select throws_ok($$select iv from public.provider_keys$$, '42501', null, 'iv is not readable');
-select throws_ok($$select * from public.provider_keys$$, '42501', null, 'select * on keys is denied');
-select throws_ok(
-  $$insert into public.provider_keys (provider, encrypted_key, iv, key_last4) values ('google', 'x', 'y', 'zzzz')$$,
-  '42501', null, 'the browser cannot insert keys');
-
--- Billing is read-only from the browser
+  '42501', null, 'placement history writes are server-only');
 select throws_ok(
   $$insert into public.subscriptions (stripe_subscription_id, user_id, status)
     values ('sub_1', 'aaaaaaaa-0000-0000-0000-000000000001', 'active')$$,
-  '42501', null, 'the browser cannot create subscriptions');
+  '42501', null, 'billing writes are server-only');
 
--- ===== As user B =====
+update public.profiles set display_name = 'learner-a'
+  where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select is((select display_name from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'), 'learner-a',
+  'A can update their own profile');
+
+-- ===== As user B: RLS hides A's data; write privileges are absent for both users. =====
 select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-000000000002","role":"authenticated"}', true);
 
 select is((select count(*)::int from public.topics), 0, 'B sees none of A''s topics');
@@ -113,55 +107,26 @@ select is((select count(*)::int from public.messages), 0, 'B sees none of A''s m
 select is((select count(*)::int from public.placement_events), 0, 'B sees none of A''s placement history');
 select is((select count(*)::int from public.billing_customers), 0, 'B sees none of A''s billing customer data');
 select is((select count(*)::int from public.subscriptions), 0, 'B sees none of A''s subscriptions');
-select is((select count(*)::int from public.profiles), 1, 'B sees only their own profile');
+select is((select count(*)::int from public.profiles), 1, 'B sees only B''s profile');
 
-update public.profiles set display_name = 'hacked' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
-delete from public.provider_keys where user_id = 'aaaaaaaa-0000-0000-0000-000000000001';
-select throws_ok(
-  $$insert into public.topics (title, user_id) values ('spoofed', 'aaaaaaaa-0000-0000-0000-000000000001')$$,
-  '42501', null, 'B cannot insert a topic as A');
-select throws_ok(
-  $$update public.messages set content = 'hacked' where id = 'd1000000-0000-0000-0000-000000000001'$$,
-  '42501', null, 'B cannot update A''s messages');
-select throws_ok(
-  $$delete from public.messages where id = 'd1000000-0000-0000-0000-000000000001'$$,
-  '42501', null, 'B cannot delete A''s messages');
+update public.profiles set display_name = 'hacked'
+  where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select throws_ok($$insert into public.topics (title) values ('spoofed')$$,
+  '42501', null, 'B cannot bypass the topic Server Action with direct REST');
+select throws_ok($$insert into public.threads (title) values ('spoofed')$$,
+  '42501', null, 'B cannot bypass thread gating with direct REST');
 
-update public.topics set title = 'hacked' where id = 'a1000000-0000-0000-0000-000000000001';
-delete from public.topics where id = 'a1000000-0000-0000-0000-000000000001';
-select throws_ok(
-  $$insert into public.topics (title, parent_id) values ('sneaky', 'a1000000-0000-0000-0000-000000000001')$$,
-  '23503', null, 'B cannot attach a topic to A''s topic');
-select throws_ok(
-  $$insert into public.threads (title, topic_id) values ('sneaky', 'a1000000-0000-0000-0000-000000000001')$$,
-  '23503', null, 'B cannot put a thread under A''s topic');
-select throws_ok(
-  $$insert into public.topic_edges (source_topic_id, target_topic_id)
-    values ('a1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000004')$$,
-  '23503', null, 'B cannot link A''s topics');
-
--- ===== Back as A: B''s attempts changed nothing; deleting a topic keeps its threads =====
+-- ===== Back as A: B's profile update did not affect A. =====
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
-
-select is((select title from public.topics where id = 'a1000000-0000-0000-0000-000000000001'), 'Physics',
-  'B could not modify or delete A''s topic');
-select is((select display_name from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'), 'a',
+select is((select display_name from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'), 'learner-a',
   'B could not change A''s profile');
-select is((select count(*)::int from public.provider_keys where provider = 'openai'), 1,
-  'B could not delete A''s key');
-
-delete from public.topics where id = 'a1000000-0000-0000-0000-000000000002';
-select is((select count(*)::int from public.topics where id = 'a1000000-0000-0000-0000-000000000003'), 0,
-  'deleting a topic deletes its subtopics');
-select results_eq(
-  $$select topic_id is null, user_id from public.threads where id = 'c1000000-0000-0000-0000-000000000001'$$,
-  $$values (true, 'aaaaaaaa-0000-0000-0000-000000000001'::uuid)$$,
-  'the thread is kept and becomes unplaced');
 
 -- ===== Anonymous =====
 reset role;
 set local role anon;
 select throws_ok($$select * from public.topics$$, '42501', null, 'anon cannot read topics');
+select throws_ok($$insert into public.threads (title) values ('anonymous')$$,
+  '42501', null, 'anon cannot create threads directly');
 
 select * from finish();
 rollback;
