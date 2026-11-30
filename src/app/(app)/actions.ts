@@ -2,11 +2,25 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import {
+  assertEntitlement,
+  EntitlementError,
+} from "@/lib/billing/entitlements";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/dal";
 
 async function createThread(topicId: string | null) {
   const user = await requireUser();
+  try {
+    await assertEntitlement(user.id, "thread.create");
+  } catch (error) {
+    if (error instanceof EntitlementError && error.status === 402) {
+      redirect("/upgrade?limit=threads");
+    }
+    redirect("/upgrade?error=plan");
+  }
+
   const supabase = await createClient();
 
   const { data: defaultKey, error: keyError } = await supabase
@@ -18,6 +32,7 @@ async function createThread(topicId: string | null) {
 
   if (keyError || !defaultKey) redirect("/settings/api-keys?missing=1");
 
+  let validatedTopicId: string | null = null;
   if (topicId) {
     const parsedTopicId = z.string().uuid().safeParse(topicId);
     if (!parsedTopicId.success) redirect("/");
@@ -28,11 +43,17 @@ async function createThread(topicId: string | null) {
       .eq("user_id", user.id)
       .maybeSingle();
     if (!topic) redirect("/");
+    validatedTopicId = parsedTopicId.data;
   }
 
-  const { data: thread, error } = await supabase
+  const admin = createAdminClient();
+  const { data: thread, error } = await admin
     .from("threads")
-    .insert({ topic_id: topicId, title: "New thread" })
+    .insert({
+      user_id: user.id,
+      topic_id: validatedTopicId,
+      title: "New thread",
+    })
     .select("id")
     .single();
 

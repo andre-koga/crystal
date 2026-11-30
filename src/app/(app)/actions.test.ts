@@ -4,6 +4,8 @@ import { createThreadInTopic, createUnplacedThread } from "./actions";
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   createClient: vi.fn(),
+  createAdminClient: vi.fn(),
+  assertEntitlement: vi.fn(),
   redirect: vi.fn(),
 }));
 
@@ -13,6 +15,23 @@ vi.mock("@/lib/auth/dal", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: mocks.createClient,
 }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: mocks.createAdminClient,
+}));
+vi.mock("@/lib/billing/entitlements", () => {
+  class EntitlementError extends Error {
+    constructor(
+      message: string,
+      readonly status: 402 | 503 = 402,
+    ) {
+      super(message);
+    }
+  }
+  return {
+    assertEntitlement: mocks.assertEntitlement,
+    EntitlementError,
+  };
+});
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
@@ -57,8 +76,10 @@ function makeClient(options?: {
       return threadQuery;
     }),
   };
+  const admin = { from: vi.fn(() => threadQuery) };
   return {
     client,
+    admin,
     keyQuery,
     topicQuery,
     threadQuery,
@@ -73,6 +94,7 @@ async function expectRedirect(action: Promise<unknown>, destination: string) {
 describe("thread creation from graph", () => {
   beforeEach(() => {
     mocks.requireUser.mockResolvedValue(user);
+    mocks.assertEntitlement.mockResolvedValue(undefined);
     mocks.redirect.mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -81,12 +103,14 @@ describe("thread creation from graph", () => {
   it("creates a thread attached to the selected topic", async () => {
     const db = makeClient();
     mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
 
     await expectRedirect(createThreadInTopic(topicId), `/threads/${threadId}`);
 
     expect(db.getInserted()).toEqual({
       topic_id: topicId,
       title: "New thread",
+      user_id: user.id,
     });
     expect(db.topicQuery.eq).toHaveBeenCalledWith("user_id", user.id);
     expect(db.threadQuery.insert).toHaveBeenCalledOnce();
@@ -95,6 +119,7 @@ describe("thread creation from graph", () => {
   it("rejects a topic the signed-in user does not own", async () => {
     const db = makeClient({ ownsTopic: false });
     mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
 
     await expectRedirect(createThreadInTopic(topicId), "/");
 
@@ -104,6 +129,7 @@ describe("thread creation from graph", () => {
   it("sends a user without a default BYOK key to key settings", async () => {
     const db = makeClient({ hasDefaultKey: false });
     mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
 
     await expectRedirect(
       createUnplacedThread(),
@@ -116,10 +142,28 @@ describe("thread creation from graph", () => {
   it("creates a scratch thread without attaching it to a topic", async () => {
     const db = makeClient();
     mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
 
     await expectRedirect(createUnplacedThread(), `/threads/${threadId}`);
 
-    expect(db.getInserted()).toEqual({ topic_id: null, title: "New thread" });
+    expect(db.getInserted()).toEqual({
+      topic_id: null,
+      title: "New thread",
+      user_id: user.id,
+    });
     expect(db.topicQuery.maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it("redirects to the plan page when the thread allowance is exhausted", async () => {
+    const db = makeClient();
+    mocks.createClient.mockResolvedValue(db.client);
+    mocks.createAdminClient.mockReturnValue(db.admin);
+    const { EntitlementError } = await import("@/lib/billing/entitlements");
+    mocks.assertEntitlement.mockRejectedValue(
+      new EntitlementError("Free-plan thread limit reached.", 402),
+    );
+
+    await expectRedirect(createUnplacedThread(), "/upgrade?limit=threads");
+    expect(db.admin.from).not.toHaveBeenCalled();
   });
 });

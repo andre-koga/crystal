@@ -11,15 +11,20 @@ import {
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
-  createClient: vi.fn(),
+  createAdminClient: vi.fn(),
   revalidatePath: vi.fn(),
+  assertEntitlement: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/dal", () => ({
   requireUser: mocks.requireUser,
 }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: mocks.createClient,
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: mocks.createAdminClient,
+}));
+vi.mock("@/lib/billing/entitlements", () => ({
+  assertEntitlement: mocks.assertEntitlement,
+  EntitlementError: class EntitlementError extends Error {},
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath,
@@ -33,6 +38,8 @@ const edgeId = "cccccccc-0000-4000-8000-000000000030";
 describe("knowledge graph server actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.createAdminClient.mockReset();
+    mocks.assertEntitlement.mockReset().mockResolvedValue(undefined);
     mocks.requireUser.mockResolvedValue(user);
   });
 
@@ -44,7 +51,7 @@ describe("knowledge graph server actions", () => {
       error: "Enter a topic name and choose a valid parent.",
     });
     expect(mocks.requireUser).not.toHaveBeenCalled();
-    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.createAdminClient).not.toHaveBeenCalled();
   });
 
   it("creates a top-level topic for the authenticated user", async () => {
@@ -53,13 +60,36 @@ describe("knowledge graph server actions", () => {
       return Promise.resolve({ error: null });
     });
     const client = { from: vi.fn(() => ({ insert })) };
-    mocks.createClient.mockResolvedValue(client);
+    mocks.createAdminClient.mockReturnValue(client);
 
     const result = await createTopic({ title: "  Biology  ", parentId: null });
 
     expect(result).toEqual({ ok: true });
-    expect(insert).toHaveBeenCalledWith({ title: "Biology", parent_id: null });
+    expect(insert).toHaveBeenCalledWith({
+      user_id: user.id,
+      title: "Biology",
+      parent_id: null,
+    });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("blocks topic creation at the entitlement boundary before writing", async () => {
+    const { EntitlementError } = await import("@/lib/billing/entitlements");
+    mocks.assertEntitlement.mockRejectedValue(
+      new EntitlementError("Free-plan topic limit reached.", 402),
+    );
+
+    const result = await createTopic({ title: "Chemistry", parentId: null });
+
+    expect(result).toEqual({
+      ok: false,
+      error: "Free-plan topic limit reached.",
+    });
+    expect(mocks.assertEntitlement).toHaveBeenCalledWith(
+      user.id,
+      "topic.create",
+    );
+    expect(mocks.createAdminClient).not.toHaveBeenCalled();
   });
 
   it("does not create a child under another user's topic", async () => {
@@ -69,7 +99,7 @@ describe("knowledge graph server actions", () => {
       maybeSingle: vi.fn(async () => ({ data: null, error: null })),
     };
     const client = { from: vi.fn(() => query) };
-    mocks.createClient.mockResolvedValue(client);
+    mocks.createAdminClient.mockReturnValue(client);
 
     const result = await createTopic({ title: "Optics", parentId: topicB });
 
@@ -95,7 +125,7 @@ describe("knowledge graph server actions", () => {
       maybeSingle: vi.fn(async () => ({ data: { id: topicA }, error: null })),
     };
     const client = { from: vi.fn(() => query) };
-    mocks.createClient.mockResolvedValue(client);
+    mocks.createAdminClient.mockReturnValue(client);
 
     const result = await renameTopic({ topicId: topicA, title: "Mechanics" });
 
@@ -119,7 +149,7 @@ describe("knowledge graph server actions", () => {
       select: vi.fn(() => query),
       maybeSingle: vi.fn(async () => ({ data: { id: topicA }, error: null })),
     };
-    mocks.createClient.mockResolvedValue({ from: vi.fn(() => query) });
+    mocks.createAdminClient.mockReturnValue({ from: vi.fn(() => query) });
 
     const result = await updateTopicSummary({
       topicId: topicA,
@@ -158,7 +188,7 @@ describe("knowledge graph server actions", () => {
         table === "topics" ? topicQuery : { insert: edgeInsert },
       ),
     };
-    mocks.createClient.mockResolvedValue(client);
+    mocks.createAdminClient.mockReturnValue(client);
 
     const result = await linkTopics({ sourceId: topicA, targetId: topicB });
 
@@ -180,7 +210,7 @@ describe("knowledge graph server actions", () => {
       select: vi.fn(() => query),
       maybeSingle: vi.fn(async () => ({ data: { id: topicA }, error: null })),
     };
-    mocks.createClient.mockResolvedValue({ from: vi.fn(() => query) });
+    mocks.createAdminClient.mockReturnValue({ from: vi.fn(() => query) });
 
     expect(await deleteTopic(topicA)).toEqual({ ok: true });
     expect(filters).toContainEqual(["id", topicA]);
@@ -198,7 +228,7 @@ describe("knowledge graph server actions", () => {
       select: vi.fn(() => query),
       maybeSingle: vi.fn(async () => ({ data: { id: edgeId }, error: null })),
     };
-    mocks.createClient.mockResolvedValue({ from: vi.fn(() => query) });
+    mocks.createAdminClient.mockReturnValue({ from: vi.fn(() => query) });
 
     expect(await unlinkTopics(edgeId)).toEqual({ ok: true });
     expect(filters).toContainEqual(["id", edgeId]);

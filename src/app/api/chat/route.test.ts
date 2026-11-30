@@ -5,6 +5,7 @@ import { POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
   getAuthenticatedUser: vi.fn(),
+  assertEntitlement: vi.fn(),
   createAdminClient: vi.fn(),
   createClient: vi.fn(),
   loadLanguageModelForUser: vi.fn(),
@@ -21,6 +22,20 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth/dal", () => ({
   getAuthenticatedUser: mocks.getAuthenticatedUser,
 }));
+vi.mock("@/lib/billing/entitlements", () => {
+  class EntitlementError extends Error {
+    constructor(
+      message: string,
+      readonly status: 402 | 503 = 402,
+    ) {
+      super(message);
+    }
+  }
+  return {
+    assertEntitlement: mocks.assertEntitlement,
+    EntitlementError,
+  };
+});
 vi.mock("@/lib/ai/models", () => {
   class ProviderKeyNotFoundError extends Error {
     constructor() {
@@ -132,6 +147,7 @@ function setup(options?: {
 describe("chat API", () => {
   beforeEach(() => {
     mocks.getAuthenticatedUser.mockResolvedValue(user);
+    mocks.assertEntitlement.mockResolvedValue(undefined);
     mocks.loadLanguageModelForUser.mockResolvedValue({
       provider: "openai",
       modelId: "gpt-4.1-mini",
@@ -158,6 +174,25 @@ describe("chat API", () => {
     expect(body.error).toContain("150 characters minimum");
     expect(mocks.loadLanguageModelForUser).not.toHaveBeenCalled();
     expect(db.admin.from).not.toHaveBeenCalled();
+  });
+
+  it("blocks a message when the entitlement limit is reached", async () => {
+    setup();
+    const { EntitlementError } = await import("@/lib/billing/entitlements");
+    mocks.assertEntitlement.mockRejectedValue(
+      new EntitlementError(
+        "You reached the current free-plan message limit.",
+        402,
+      ),
+    );
+
+    const response = await POST(makeRequest({ threadId, text: explanation }));
+    const body = await response.json();
+
+    expect(response.status).toBe(402);
+    expect(body.error).toBe("You reached the current free-plan message limit.");
+    expect(mocks.createAdminClient).not.toHaveBeenCalled();
+    expect(mocks.streamText).not.toHaveBeenCalled();
   });
 
   it("rejects client-supplied chat history and system-message overrides", async () => {

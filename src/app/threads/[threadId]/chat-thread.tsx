@@ -263,12 +263,17 @@ export function ChatThread({
               The response could not be completed. Check your saved provider key
               and model, then try again.
             </span>
-            <Link
-              className="underline underline-offset-4"
-              href="/settings/api-keys"
-            >
-              API key settings
-            </Link>
+            <div className="flex shrink-0 gap-3">
+              <Link
+                className="underline underline-offset-4"
+                href="/settings/api-keys"
+              >
+                API keys
+              </Link>
+              <Link className="underline underline-offset-4" href="/upgrade">
+                Plan options
+              </Link>
+            </div>
           </div>
         )}
         <div ref={bottomRef} />

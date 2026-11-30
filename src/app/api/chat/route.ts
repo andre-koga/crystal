@@ -9,6 +9,10 @@ import {
 } from "ai";
 import { getAuthenticatedUser } from "@/lib/auth/dal";
 import {
+  assertEntitlement,
+  EntitlementError,
+} from "@/lib/billing/entitlements";
+import {
   ProviderKeyNotFoundError,
   ProviderKeyUnreadableError,
   loadLanguageModelForUser,
@@ -131,6 +135,18 @@ export async function POST(request: NextRequest) {
   );
   const validated = validateUserMessage(parsed.data.text, hasExplanation);
   if (!validated.ok) return json({ error: validated.error }, 400);
+
+  try {
+    await assertEntitlement(user.id, "message.create");
+  } catch (error) {
+    if (error instanceof EntitlementError) {
+      return json({ error: error.message }, error.status);
+    }
+    return json(
+      { error: "Could not verify your plan. Please try again." },
+      503,
+    );
+  }
 
   const pinnedProvider = thread.provider
     ? providerSchema.safeParse(thread.provider)
