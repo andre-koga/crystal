@@ -16,7 +16,8 @@ import {
   type OnNodeDrag,
   type OnConnect,
 } from "@xyflow/react";
-import { buildGraph } from "@/lib/graph/layout";
+import { buildGraph, orientGraphEdges } from "@/lib/graph/layout";
+import { createGraphSimulation } from "@/lib/graph/physics";
 import { threadsForTopic } from "@/lib/graph/threads";
 import type {
   GraphEdge,
@@ -155,49 +156,70 @@ export function KnowledgeGraph({
   const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>(
     initialGraph.seedNodes,
   );
-  const [edges, , onEdgesChange] = useEdgesState<GraphEdge>(initialGraph.edges);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<GraphEdge>(
+    initialGraph.edges,
+  );
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(
     null,
   );
   const [linkMode, setLinkMode] = useState(false);
   const layoutAnimationFrame = useRef<number | null>(null);
+  const simulation = useRef<ReturnType<typeof createGraphSimulation> | null>(
+    null,
+  );
+  const draggedNode = useRef<string | null>(null);
 
-  useEffect(() => {
-    let frameIndex = 1;
-    const frames = initialGraph.frames;
-    if (frameIndex >= frames.length) return;
-
-    const applyNextFrame = () => {
-      const positions = frames[frameIndex];
+  const startSimulation = useCallback(() => {
+    if (layoutAnimationFrame.current !== null) return;
+    const tick = () => {
+      layoutAnimationFrame.current = null;
+      if (!simulation.current) return;
+      const { positions, active } = simulation.current.tick();
+      setEdges((currentEdges) => orientGraphEdges(currentEdges, positions));
       setNodes((currentNodes) =>
         currentNodes.map((node) => {
+          if (node.id === draggedNode.current || node.dragging) return node;
           const position = positions.get(node.id);
           return position ? { ...node, position } : node;
         }),
       );
-      frameIndex += 1;
-
-      layoutAnimationFrame.current =
-        frameIndex < frames.length
-          ? requestAnimationFrame(applyNextFrame)
-          : null;
+      if (active) layoutAnimationFrame.current = requestAnimationFrame(tick);
     };
+    layoutAnimationFrame.current = requestAnimationFrame(tick);
+  }, [setEdges, setNodes]);
 
-    layoutAnimationFrame.current = requestAnimationFrame(applyNextFrame);
+  useEffect(() => {
+    simulation.current = createGraphSimulation(
+      initialGraph.seedNodes,
+      initialGraph.edges,
+    );
+    startSimulation();
     return () => {
       if (layoutAnimationFrame.current !== null) {
         cancelAnimationFrame(layoutAnimationFrame.current);
+        layoutAnimationFrame.current = null;
       }
+      simulation.current = null;
     };
-  }, [initialGraph.frames, setNodes]);
+  }, [initialGraph, startSimulation]);
 
-  const stopLayoutAnimation = useCallback(() => {
-    if (layoutAnimationFrame.current !== null) {
-      cancelAnimationFrame(layoutAnimationFrame.current);
-      layoutAnimationFrame.current = null;
-    }
-  }, []);
+  const onNodeDragStart = useCallback<OnNodeDrag<GraphNode>>(
+    (_event, node) => {
+      draggedNode.current = node.id;
+      simulation.current?.pin(node.id, node.position);
+      startSimulation();
+    },
+    [startSimulation],
+  );
+
+  const onNodeDrag = useCallback<OnNodeDrag<GraphNode>>(
+    (_event, node) => {
+      simulation.current?.move(node.id, node.position);
+      startSimulation();
+    },
+    [startSimulation],
+  );
 
   const selectedTopic =
     topics.find((topic) => topic.id === selectedTopicId) ?? null;
@@ -248,15 +270,21 @@ export function KnowledgeGraph({
     [linkMode],
   );
 
-  const onNodeDragStop = useCallback<OnNodeDrag<GraphNode>>((_event, node) => {
-    void saveTopicPosition({
-      topicId: node.id,
-      x: node.position.x,
-      y: node.position.y,
-    }).then((result) => {
-      if (!result.ok) toast.error(result.error);
-    });
-  }, []);
+  const onNodeDragStop = useCallback<OnNodeDrag<GraphNode>>(
+    (_event, node) => {
+      simulation.current?.release(node.id, node.position);
+      draggedNode.current = null;
+      startSimulation();
+      void saveTopicPosition({
+        topicId: node.id,
+        x: node.position.x,
+        y: node.position.y,
+      }).then((result) => {
+        if (!result.ok) toast.error(result.error);
+      });
+    },
+    [startSimulation],
+  );
 
   return (
     <main className="bg-background flex min-h-dvh flex-col lg:h-dvh lg:min-h-0 lg:overflow-hidden">
@@ -322,36 +350,40 @@ export function KnowledgeGraph({
           className="relative min-h-[58vh] flex-1 lg:min-h-0"
           aria-label="Interactive learning graph"
         >
-          <ReactFlow<GraphNode, GraphEdge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onNodeClick={onNodeClick}
-            onEdgeClick={onEdgeClick}
-            onPaneClick={onPaneClick}
-            onNodeDragStart={stopLayoutAnimation}
-            onNodeDragStop={onNodeDragStop}
-            onConnect={onConnect}
-            nodesConnectable={linkMode}
-            nodesDraggable
-            edgesFocusable={false}
-            edgesReconnectable={false}
-            fitView
-            fitViewOptions={{ padding: 0.25, maxZoom: 1.25 }}
-            minZoom={0.15}
-            maxZoom={2}
-            defaultEdgeOptions={{ type: "default" }}
-          >
-            <Controls position="bottom-left" />
-            <MiniMap
-              position="bottom-right"
-              pannable
-              zoomable
-              nodeColor={() => "#a8a2d8"}
-            />
-          </ReactFlow>
+          <div className="absolute inset-0">
+            <ReactFlow<GraphNode, GraphEdge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onNodeClick={onNodeClick}
+              onEdgeClick={onEdgeClick}
+              onPaneClick={onPaneClick}
+              onNodeDragStart={onNodeDragStart}
+              onNodeDrag={onNodeDrag}
+              onNodeDragStop={onNodeDragStop}
+              onConnect={onConnect}
+              nodesConnectable={linkMode}
+              nodesDraggable
+              edgesFocusable={false}
+              edgesReconnectable={false}
+              fitView
+              fitViewOptions={{ padding: 0.25, maxZoom: 1.25 }}
+              minZoom={0.15}
+              maxZoom={2}
+              style={{ backgroundColor: "var(--background)" }}
+              defaultEdgeOptions={{ type: "default" }}
+            >
+              <Controls position="bottom-left" />
+              <MiniMap
+                position="bottom-right"
+                pannable
+                zoomable
+                nodeColor={() => "#a8a2d8"}
+              />
+            </ReactFlow>
+          </div>
           {topics.length === 0 && (
             <div className="bg-background/90 pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full border px-4 py-2 text-center text-xs shadow-sm">
               Your map starts with you. Add a topic in the panel to begin.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph } from "./layout";
+import { buildGraph, orientGraphEdges } from "./layout";
 import type { GraphRelation, GraphTopic } from "./types";
 
 const rootTopicId = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -133,5 +133,31 @@ describe("knowledge graph layout", () => {
     expect(edge?.targetHandle).toMatch(/^target-(top|right|bottom|left)$/);
     expect(edge?.style?.strokeDasharray).toBe("3 5");
     expect(edge?.selectable).toBe(true);
+  });
+
+  it("updates edge handles when nodes move across one another", () => {
+    const graph = buildGraph(
+      [
+        topic({ id: rootTopicId }),
+        topic({ id: childTopicId, parent_id: rootTopicId }),
+      ],
+      [],
+    );
+    const positions = new Map([
+      [rootTopicId, { x: 0, y: 0 }],
+      [childTopicId, { x: 200, y: 0 }],
+    ]);
+    const right = orientGraphEdges(graph.edges, positions);
+    expect(right[0]).toMatchObject({
+      sourceHandle: "source-right",
+      targetHandle: "target-left",
+    });
+    positions.set(childTopicId, { x: 0, y: -200 });
+    const above = orientGraphEdges(right, positions);
+    expect(above[0]).toMatchObject({
+      sourceHandle: "source-top",
+      targetHandle: "target-bottom",
+    });
+    expect(orientGraphEdges(above, positions)).toBe(above);
   });
 });

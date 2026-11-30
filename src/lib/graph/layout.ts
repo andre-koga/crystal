@@ -68,6 +68,29 @@ function edgeHandleSides(source: Point, target: Point) {
     : { source: "top" as HandleSide, target: "bottom" as HandleSide };
 }
 
+export function orientGraphEdges(
+  edges: GraphEdge[],
+  positions: Map<string, Point>,
+) {
+  let changed = false;
+  const oriented = edges.map((edge) => {
+    const source = positions.get(edge.source);
+    const target = positions.get(edge.target);
+    if (!source || !target) return edge;
+    const sides = edgeHandleSides(source, target);
+    const sourceHandle = `source-${sides.source}`;
+    const targetHandle = `target-${sides.target}`;
+    if (
+      edge.sourceHandle === sourceHandle &&
+      edge.targetHandle === targetHandle
+    )
+      return edge;
+    changed = true;
+    return { ...edge, sourceHandle, targetHandle };
+  });
+  return changed ? oriented : edges;
+}
+
 function seedTopicPositions(topics: GraphTopic[]) {
   const topicsById = new Map(topics.map((topic) => [topic.id, topic]));
   const topLevelTopics = topics
@@ -338,18 +361,7 @@ export function buildGraph(topics: GraphTopic[], relations: GraphRelation[]) {
     ...node,
     position: settledPositions.get(node.id) ?? node.position,
   }));
-  const edgesWithDirectionalHandles = edges.map((edge) => {
-    const source = settledPositions.get(edge.source);
-    const target = settledPositions.get(edge.target);
-    if (!source || !target) return edge;
-
-    const sides = edgeHandleSides(source, target);
-    return {
-      ...edge,
-      sourceHandle: `source-${sides.source}`,
-      targetHandle: `target-${sides.target}`,
-    };
-  });
+  const edgesWithDirectionalHandles = orientGraphEdges(edges, settledPositions);
 
   return {
     nodes,
