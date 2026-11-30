@@ -2,12 +2,12 @@ import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/dal";
 import { createClient } from "@/lib/supabase/server";
 import { KnowledgeGraph } from "./knowledge-graph";
-import type { GraphRelation, GraphTopic } from "@/lib/graph/types";
+import type { GraphRelation, GraphThread, GraphTopic } from "@/lib/graph/types";
 
 async function GraphHome() {
   const user = await requireUser();
   const supabase = await createClient();
-  const [topicResult, edgeResult] = await Promise.all([
+  const [topicResult, edgeResult, threadResult] = await Promise.all([
     supabase
       .from("topics")
       .select(
@@ -20,9 +20,14 @@ async function GraphHome() {
       .select("id,user_id,source_topic_id,target_topic_id,label,created_at")
       .eq("user_id", user.id)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("threads")
+      .select("id,topic_id,title,phase,updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false }),
   ]);
 
-  if (topicResult.error || edgeResult.error) {
+  if (topicResult.error || edgeResult.error || threadResult.error) {
     return (
       <main className="flex flex-1 items-center justify-center p-8">
         <p className="text-destructive text-sm" role="alert">
@@ -34,12 +39,16 @@ async function GraphHome() {
 
   const topics = (topicResult.data ?? []) as GraphTopic[];
   const relations = (edgeResult.data ?? []) as GraphRelation[];
+  const threads = (threadResult.data ?? []) as GraphThread[];
   const graphKey = [
     ...topics.map(
       (topic) =>
         `${topic.id}:${topic.updated_at}:${topic.pos_x}:${topic.pos_y}`,
     ),
     ...relations.map((relation) => `edge:${relation.id}`),
+    ...threads.map(
+      (thread) => `thread:${thread.id}:${thread.topic_id}:${thread.updated_at}`,
+    ),
   ].join("|");
 
   return (
@@ -47,6 +56,7 @@ async function GraphHome() {
       key={graphKey}
       topics={topics}
       relations={relations}
+      threads={threads}
       userEmail={user.email ?? ""}
     />
   );

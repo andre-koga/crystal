@@ -19,10 +19,12 @@ import {
   type OnConnect,
 } from "@xyflow/react";
 import { buildGraph, ROOT_ID } from "@/lib/graph/layout";
+import { threadsForTopic } from "@/lib/graph/threads";
 import type {
   GraphEdge,
   GraphNode,
   GraphRelation,
+  GraphThread,
   GraphTopic,
   RootGraphNode,
   TopicGraphNode,
@@ -32,7 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signOut } from "@/app/auth/actions";
-import { createUnplacedThread } from "./actions";
+import { createThreadInTopic, createUnplacedThread } from "./actions";
 import {
   createTopic,
   deleteTopic,
@@ -40,6 +42,7 @@ import {
   renameTopic,
   saveTopicPosition,
   unlinkTopics,
+  updateTopicSummary,
 } from "./graph-actions";
 
 function RootNodeView({ data, selected }: NodeProps<RootGraphNode>) {
@@ -91,10 +94,12 @@ const nodeTypes: NodeTypes = {
 export function KnowledgeGraph({
   topics,
   relations,
+  threads,
   userEmail,
 }: {
   topics: GraphTopic[];
   relations: GraphRelation[];
+  threads: GraphThread[];
   userEmail: string;
 }) {
   const initialGraph = useMemo(
@@ -274,6 +279,7 @@ export function KnowledgeGraph({
             selectedRelation={selectedRelation}
             topics={topics}
             relations={relations}
+            threads={threads}
             onClearRelation={() => setSelectedRelationId(null)}
           />
         </aside>
@@ -287,15 +293,18 @@ function TopicInspector({
   selectedRelation,
   topics,
   relations,
+  threads,
   onClearRelation,
 }: {
   topic: GraphTopic | null;
   selectedRelation: GraphRelation | null;
   topics: GraphTopic[];
   relations: GraphRelation[];
+  threads: GraphThread[];
   onClearRelation: () => void;
 }) {
   const [title, setTitle] = useState(topic?.title ?? "");
+  const [summary, setSummary] = useState(topic?.summary ?? "");
   const [newTitle, setNewTitle] = useState("");
   const [targetId, setTargetId] = useState("");
   const [pending, setPending] = useState(false);
@@ -319,6 +328,7 @@ function TopicInspector({
         );
       })
     : [];
+  const visibleThreads = threadsForTopic(threads, topic?.id ?? null);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -351,6 +361,25 @@ function TopicInspector({
         return;
       }
       toast.success("Topic renamed.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function saveSummary(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!topic) return;
+    setPending(true);
+    try {
+      const result = await updateTopicSummary({
+        topicId: topic.id,
+        summary,
+      });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Topic summary saved.");
     } finally {
       setPending(false);
     }
@@ -447,23 +476,45 @@ function TopicInspector({
           </div>
 
           {topic && (
-            <form onSubmit={rename} className="grid gap-2">
-              <Label htmlFor="rename-topic">Rename topic</Label>
-              <Input
-                id="rename-topic"
-                value={title}
-                maxLength={120}
-                onChange={(event) => setTitle(event.target.value)}
-                disabled={pending}
-              />
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={pending || !title.trim()}
-              >
-                Save name
-              </Button>
-            </form>
+            <>
+              <form onSubmit={rename} className="grid gap-2">
+                <Label htmlFor="rename-topic">Rename topic</Label>
+                <Input
+                  id="rename-topic"
+                  value={title}
+                  maxLength={120}
+                  onChange={(event) => setTitle(event.target.value)}
+                  disabled={pending}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={pending || !title.trim()}
+                >
+                  Save name
+                </Button>
+              </form>
+
+              <form onSubmit={saveSummary} className="grid gap-2">
+                <Label htmlFor="topic-summary">Summary and notes</Label>
+                <textarea
+                  id="topic-summary"
+                  className="border-input focus-visible:ring-ring min-h-24 w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm leading-5 outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  value={summary}
+                  maxLength={2000}
+                  onChange={(event) => setSummary(event.target.value)}
+                  placeholder="Add a short summary or your own notes for this topic."
+                  disabled={pending}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={pending || summary === topic.summary}
+                >
+                  Save summary
+                </Button>
+              </form>
+            </>
           )}
 
           <form onSubmit={create} className="grid gap-2">
@@ -485,6 +536,29 @@ function TopicInspector({
 
           {topic && (
             <>
+              <section
+                className="grid gap-2 border-t pt-4"
+                aria-labelledby="node-threads-title"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 id="node-threads-title" className="text-sm font-semibold">
+                    Threads in this topic
+                  </h3>
+                  <span className="text-muted-foreground text-xs">
+                    {visibleThreads.length}
+                  </span>
+                </div>
+                <form action={createThreadInTopic.bind(null, topic.id)}>
+                  <Button type="submit" size="sm" className="w-full">
+                    New thread in this topic
+                  </Button>
+                </form>
+                <ThreadList
+                  threads={visibleThreads}
+                  emptyText="No threads for this topic yet."
+                />
+              </section>
+
               <form onSubmit={addLink} className="grid gap-2">
                 <Label htmlFor="related-topic">Link a related topic</Label>
                 <select
@@ -527,8 +601,77 @@ function TopicInspector({
               </div>
             </>
           )}
+
+          {!topic && (
+            <section
+              className="grid gap-2 border-t pt-4"
+              aria-labelledby="unplaced-threads-title"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3
+                  id="unplaced-threads-title"
+                  className="text-sm font-semibold"
+                >
+                  Unplaced threads
+                </h3>
+                <span className="text-muted-foreground text-xs">
+                  {visibleThreads.length}
+                </span>
+              </div>
+              <form action={createUnplacedThread}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                >
+                  New thread from scratch
+                </Button>
+              </form>
+              <ThreadList
+                threads={visibleThreads}
+                emptyText="No unplaced threads."
+              />
+            </section>
+          )}
         </>
       )}
     </div>
+  );
+}
+
+function ThreadList({
+  threads,
+  emptyText,
+}: {
+  threads: GraphThread[];
+  emptyText: string;
+}) {
+  if (threads.length === 0) {
+    return <p className="text-muted-foreground py-2 text-xs">{emptyText}</p>;
+  }
+
+  return (
+    <ul className="grid gap-1">
+      {threads.map((thread) => (
+        <li key={thread.id}>
+          <Link
+            href={`/threads/${thread.id}`}
+            className="hover:bg-muted block rounded-lg px-3 py-2 transition-colors"
+          >
+            <span className="block truncate text-sm font-medium">
+              {thread.title}
+            </span>
+            <span className="text-muted-foreground mt-1 block text-xs">
+              {thread.phase === "awaiting_explanation"
+                ? "Waiting for your explanation"
+                : "Tutoring"}
+              {" · "}
+              {thread.updated_at.slice(0, 10)}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

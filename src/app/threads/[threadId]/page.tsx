@@ -24,6 +24,17 @@ async function ThreadContent({ params }: Props) {
 
   if (threadError || !thread) notFound();
 
+  let topicTitle: string | null = null;
+  if (thread.topic_id) {
+    const { data: topic } = await supabase
+      .from("topics")
+      .select("title")
+      .eq("id", thread.topic_id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    topicTitle = topic?.title ?? null;
+  }
+
   const { data: storedMessages, error: messagesError } = await supabase
     .from("messages")
     .select("id,role,content,kind,created_at")
@@ -60,7 +71,10 @@ async function ThreadContent({ params }: Props) {
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 py-5 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-muted-foreground text-xs">Socratic tutoring</p>
+          <p className="text-muted-foreground text-xs">
+            {topicTitle ?? (thread.topic_id ? "Topic" : "Unplaced thread")} ·
+            Socratic tutoring
+          </p>
           <h1 className="truncate text-lg font-semibold">{thread.title}</h1>
         </div>
         <Link

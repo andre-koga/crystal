@@ -22,6 +22,14 @@ export type GraphRelation = {
   created_at: string;
 };
 
+export type GraphThread = {
+  id: string;
+  topic_id: string | null;
+  title: string;
+  phase: "awaiting_explanation" | "tutoring";
+  updated_at: string;
+};
+
 export type TopicNodeData = {
   title: string;
   summary: string;

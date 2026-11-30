@@ -6,6 +6,7 @@ import {
   renameTopic,
   saveTopicPosition,
   unlinkTopics,
+  updateTopicSummary,
 } from "./graph-actions";
 
 const mocks = vi.hoisted(() => ({
@@ -99,6 +100,34 @@ describe("knowledge graph server actions", () => {
     const result = await renameTopic({ topicId: topicA, title: "Mechanics" });
 
     expect(result).toEqual({ ok: true });
+    expect(filters).toContainEqual(["id", topicA]);
+    expect(filters).toContainEqual(["user_id", user.id]);
+  });
+
+  it("saves a topic summary through an owner-filtered update", async () => {
+    const filters: [string, string][] = [];
+    let updated: unknown;
+    const query = {
+      update: vi.fn((values: unknown) => {
+        updated = values;
+        return query;
+      }),
+      eq: vi.fn((field: string, value: string) => {
+        filters.push([field, value]);
+        return query;
+      }),
+      select: vi.fn(() => query),
+      maybeSingle: vi.fn(async () => ({ data: { id: topicA }, error: null })),
+    };
+    mocks.createClient.mockResolvedValue({ from: vi.fn(() => query) });
+
+    const result = await updateTopicSummary({
+      topicId: topicA,
+      summary: "  A learner-written summary.  ",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(updated).toEqual({ summary: "A learner-written summary." });
     expect(filters).toContainEqual(["id", topicA]);
     expect(filters).toContainEqual(["user_id", user.id]);
   });
