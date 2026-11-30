@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/app/auth/actions";
@@ -22,9 +23,17 @@ export default function Home() {
       <p className="text-muted-foreground max-w-md">
         Learn by explaining. The AI asks the questions.
       </p>
-      <Suspense fallback={null}>
-        <UserBar />
-      </Suspense>
+      <div className="mt-4 flex items-center gap-4">
+        <Link
+          href="/settings/api-keys"
+          className="text-primary text-sm underline-offset-4 hover:underline"
+        >
+          Manage API keys
+        </Link>
+        <Suspense fallback={null}>
+          <UserBar />
+        </Suspense>
+      </div>
     </main>
   );
 }
