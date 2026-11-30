@@ -16,6 +16,19 @@ cp .env.example .env.local   # then fill in values
 pnpm dev
 ```
 
-Checks run in CI: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`.
+Checks run in CI: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, plus the local Supabase migration/RLS suite and a generated-types diff.
+
+## Local Supabase
+
+Requires Docker and the Supabase CLI:
+
+```sh
+supabase start
+pnpm db:test
+pnpm db:types
+supabase stop
+```
+
+The CLI prints local development keys at startup. These are test-only values and must not be used in production.
 
 Note: this Next.js version differs from older releases (for example `proxy.ts` replaces `middleware.ts`). Read the bundled docs in `node_modules/next/dist/docs/` before changing framework-level code.
